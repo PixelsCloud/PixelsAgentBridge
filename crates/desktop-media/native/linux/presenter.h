@@ -6,6 +6,8 @@
 #include <array>
 #include "viewer_input.h"
 #include "cursor_overlay.h"
+#include "../viewer_chrome.h"
+#include "viewer_tools.h"
 #include "video_shader.h"
 
 namespace pab_linux {
@@ -15,6 +17,7 @@ class Presenter {
     GtkWidget* hosted_root_ = nullptr;
     GtkWidget* overlay_ = nullptr;
     GtkWidget* statistics_ = nullptr;
+    GtkViewerTools tools_;
     std::string statistics_text_;
     void statistics_label() {
         gtk_button_set_label(GTK_BUTTON(statistics_),statistics_text_.c_str());
@@ -34,8 +37,9 @@ class Presenter {
             gtk_css_provider_load_from_data(style,"button { background-image:none; background-color:rgba(20,29,39,.84); color:#eaf3f6; border:1px solid rgba(255,255,255,.12); border-radius:9px; padding:10px 12px; box-shadow:none; font:12px Sans; }",-1,nullptr);
             gtk_style_context_add_provider(gtk_widget_get_style_context(statistics_),GTK_STYLE_PROVIDER(style),GTK_STYLE_PROVIDER_PRIORITY_APPLICATION); g_object_unref(style);
             gtk_overlay_add_overlay(GTK_OVERLAY(overlay_),statistics_);
+            tools_.raise();
             g_signal_connect(statistics_,"clicked",G_CALLBACK(+[](GtkButton*,gpointer data) {
-                auto& view=*static_cast<Presenter*>(data); view.input_->release(); // Visibility belongs to the titlebar Debug button.
+                auto& view=*static_cast<Presenter*>(data); view.input_->release(); // Visibility belongs to the tools menu.
                 view.statistics_label();
             }),this);
         }
@@ -196,9 +200,10 @@ public:
             gtk_container_remove(GTK_CONTAINER(window_), hosted_root_);
             gtk_container_add(GTK_CONTAINER(overlay_), hosted_root_);
             gtk_container_add(GTK_CONTAINER(window_), overlay_);
-            gtk_widget_set_margin_top(area_, 42);
+            gtk_widget_set_margin_top(area_, pab_viewer_titlebar_height);
             gtk_widget_set_hexpand(area_, TRUE); gtk_widget_set_vexpand(area_, TRUE);
             gtk_overlay_add_overlay(GTK_OVERLAY(overlay_), area_);
+            tools_.initialize(overlay_,area_,*input_);
             gtk_widget_show(area_); gtk_widget_show(overlay_);
         } else {
             gtk_container_add(GTK_CONTAINER(window_), area_);
@@ -213,6 +218,7 @@ public:
     Presenter(const Presenter&) = delete;
     Presenter& operator=(const Presenter&) = delete;
     ~Presenter() {
+        tools_.destroy();
         if (statistics_) {
             g_signal_handlers_disconnect_by_data(statistics_,this);
             gtk_widget_destroy(statistics_); g_object_unref(statistics_); statistics_=nullptr;
@@ -266,6 +272,7 @@ public:
         while (pending_) { parent_alive(); poll_events(); std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
     }
     void cursor(const uint8_t* bytes, size_t size) {
+        if (size && bytes[0]==5) { poll_events(false); tools_.position(viewer_tools_position(bytes,size)); return; }
         if (size && bytes[0]==4) {
             poll_events(false);
             if (size!=1) throw std::runtime_error("Invalid local pointer mode");
@@ -275,7 +282,8 @@ public:
         if (size && bytes[0]==3) {
             poll_events(false);
             if (size!=2 || bytes[1]>1) throw std::runtime_error("Invalid viewer layout");
-            if (hosted_root_) gtk_widget_set_margin_top(area_,bytes[1] ? 0 : 42);
+            if (hosted_root_) gtk_widget_set_margin_top(area_,bytes[1] ? 0 : pab_viewer_titlebar_height);
+            tools_.fullscreen(bytes[1]!=0);
             input_->fullscreen(bytes[1]!=0); gtk_gl_area_queue_render(GTK_GL_AREA(area_)); return;
         }
         if (size && bytes[0]==2) { poll_events(false); statistics(bytes+1,size-1); return; }
@@ -292,7 +300,7 @@ public:
     }
     uint64_t presented() const { return presented_; }
     void input_sink(std::function<bool(const InputPacket&)> sink) { poll_events(false); input_->sink(std::move(sink)); }
-    void input_enabled(bool value) { poll_events(false); input_->enable(value); }
+    void input_enabled(bool value) { poll_events(false); input_->enable(value); tools_.controlling(value); }
     uint64_t checks() const { return checks_; }
     unsigned max_error() const { return max_error_; }
     const char* renderer() { current(); return reinterpret_cast<const char*>(glGetString(GL_RENDERER)); }

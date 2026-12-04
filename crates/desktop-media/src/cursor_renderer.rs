@@ -24,6 +24,13 @@ impl NativeCursorRenderer {
     pub async fn fullscreen(&mut self, enabled: bool) -> Result<(), Error> {
         self.send(vec![3, u8::from(enabled)]).await
     }
+    pub async fn tools_regions(&mut self, bounds: [Option<[u16; 4]>; 3]) -> Result<(), Error> {
+        let mut packet = vec![6];
+        for region in bounds {
+            packet.extend(region.unwrap_or_default().into_iter().flat_map(u16::to_le_bytes));
+        }
+        self.send(packet).await
+    }
     /// Local overlay data shares the serialized native UI lane, never the wire.
     pub async fn overlay(&mut self, text: &str) -> Result<(), Error> {
         if text.len() > 2048 {

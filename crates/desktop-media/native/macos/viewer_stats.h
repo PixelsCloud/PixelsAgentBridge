@@ -32,6 +32,6 @@
 }
 - (void)releaseViewerInput:(id)sender {
     if ([self.superview isKindOfClass:PABInputView.class]) ((PABInputView*)self.superview)->mediaInput.release();
-    // Only the titlebar Debug button changes visibility.
+    // Only the viewer's tools menu changes visibility.
 }
 @end

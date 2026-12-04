@@ -9,8 +9,10 @@
 #include "viewer_input.h"
 #include "../software_codec_ffi.h"
 #include "cursor_overlay.h"
+#include "../viewer_chrome.h"
 #include "local_cursor.h"
 #include "presentation_history.h"
+#include "web_tools_region.h"
 #include "viewer_stats.h"
 #include "../../../../smoke/remote_desktop_pattern_proof.h"
 
@@ -31,6 +33,35 @@ class NativePresenter {
     LocalCursor local_cursor_;
     bool fullscreen_ = false;
     ViewerInput input_;
+    WebToolsRegion tools_region_;
+    unsigned dismissed_buttons_ = 0;
+    bool dismiss_tools(HWND window, UINT message) {
+        unsigned button; bool pressed;
+        switch (message) {
+            case WM_LBUTTONDOWN: button = 1; pressed = true; break;
+            case WM_LBUTTONUP: button = 1; pressed = false; break;
+            case WM_RBUTTONDOWN: button = 2; pressed = true; break;
+            case WM_RBUTTONUP: button = 2; pressed = false; break;
+            case WM_MBUTTONDOWN: button = 4; pressed = true; break;
+            case WM_MBUTTONUP: button = 4; pressed = false; break;
+            case WM_MOUSEMOVE: case WM_MOUSEWHEEL:
+                return tools_region_.panel_open() || dismissed_buttons_ != 0;
+            default: return false;
+        }
+        if (pressed && tools_region_.panel_open()) {
+            if (!dismissed_buttons_) {
+                input_.release(window);
+                input_.emit(11);
+                SetCapture(window);
+            }
+            dismissed_buttons_ |= button;
+            return true;
+        }
+        const bool consumed = !pressed && (dismissed_buttons_ & button);
+        dismissed_buttons_ &= ~button;
+        if (consumed && !dismissed_buttons_ && GetCapture() == window) ReleaseCapture();
+        return consumed;
+    }
     static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
         auto* self = reinterpret_cast<NativePresenter*>(GetWindowLongPtrW(window, GWLP_USERDATA));
         if (message == WM_NCCREATE) {
@@ -38,6 +69,8 @@ class NativePresenter {
             SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
         }
         if (self && message == WM_SETCURSOR && LOWORD(lparam) == HTCLIENT && self->refresh_local_cursor()) return TRUE;
+        if (self && message == WM_MOUSEACTIVATE && self->tools_region_.panel_open()) return MA_NOACTIVATE;
+        if (self && self->dismiss_tools(window, message)) return 0;
         // The surface owns keys while controlling. Letting the parent WebView
         // process mouse activation/dialog navigation can redirect them locally.
         if (self && self->input_.enabled() && message == WM_MOUSEACTIVATE) return MA_ACTIVATE;
@@ -86,6 +119,11 @@ class NativePresenter {
     }
 public:
     void cursor_update(const std::vector<uint8_t>& packet) {
+        if (!packet.empty() && packet.front() == 6) {
+            tools_region_.regions(packet.data(), packet.size());
+            pump();
+            return;
+        }
         if (!packet.empty() && packet.front() == 4) {
             if (packet.size() != 1) throw std::runtime_error("Invalid local pointer mode");
             local_pointer_ = true; cursor_tracking_ = false; cursor_.hide(); refresh_local_cursor();
@@ -97,7 +135,10 @@ public:
             fullscreen_ = packet[1] != 0; input_.fullscreen(fullscreen_); pump(); return;
         }
         if (!packet.empty() && packet.front() == 2) {
-            stats_.update(window_,packet.data()+1,packet.size()-1,[this] { input_.release(window_); });
+            stats_.update(window_,packet.data()+1,packet.size()-1,[this] {
+                input_.release(window_);
+                if (tools_region_.panel_open()) input_.emit(11);
+            });
             return;
         }
         if (local_pointer_) {
@@ -175,14 +216,17 @@ public:
         if (!swapchain_ || !processor_ || presenting_) return;
         if (parent_) {
             RECT bounds{}; GetClientRect(parent_, &bounds);
-            const int top = fullscreen_ ? 0 : MulDiv(42, GetDpiForWindow(parent_), 96);
+            const auto dpi = GetDpiForWindow(parent_);
+            const int top = fullscreen_ ? 0 : MulDiv(pab_viewer_titlebar_height, dpi, 96);
+            const LONG width = (std::max)(1L, bounds.right);
+            const LONG height = (std::max)(1L, bounds.bottom-top);
             RECT position{}; GetWindowRect(window_, &position);
             POINT origin{position.left, position.top}; ScreenToClient(parent_, &origin);
-            if (origin.y != top || position.right-position.left != bounds.right || position.bottom-position.top != (std::max)(1L, bounds.bottom-top))
-                SetWindowPos(window_, HWND_TOP, 0, top, (std::max)(1L, bounds.right), (std::max)(1L, bounds.bottom-top), SWP_NOACTIVATE);
+            if (origin.x != 0 || origin.y != top || position.right-position.left != width || position.bottom-position.top != height)
+                SetWindowPos(window_, HWND_TOP, 0, top, width, height, SWP_NOACTIVATE);
         }
         RECT client{}; GetClientRect(window_, &client);
-        stats_.layout();
+        stats_.layout(tools_region_.layout(window_, parent_, client));
         if (client.right <= 0 || client.bottom <= 0 || IsIconic(parent_ ? parent_ : window_)) {
             // The native child belongs to this process, while its Tauri owner
             // may belong to another. Minimizing the owner need not deliver

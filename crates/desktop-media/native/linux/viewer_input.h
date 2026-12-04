@@ -222,6 +222,7 @@ public:
         if (enabled_) emit(5);
         buttons_=0; keys_.fill(false); wheel_=0;
     }
+    void tools(bool moved, uint16_t x = 0, uint16_t y = 0) { emit(10,x,y,0,moved); }
     void fullscreen(bool value) {
         fullscreen_=value; gtk_widget_set_can_focus(area_,value || enabled_);
         if (value) gtk_widget_grab_focus(area_);

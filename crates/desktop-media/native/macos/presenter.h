@@ -3,6 +3,8 @@
 #include "viewer_input.h"
 #include "viewer_stats.h"
 #include "cursor_overlay.h"
+#include "../viewer_chrome.h"
+#include "viewer_tools.h"
 #include "../local_cursor_image.h"
 #include "video_shader.h"
 #include "../software_codec_ffi.h"
@@ -19,6 +21,7 @@
 @property(nonatomic) BOOL usesLocalPointer;
 @property(nonatomic, strong) NSCursor* localPointer;
 @property(nonatomic, strong) PABViewerStats* statisticsOverlay;
+@property(nonatomic, strong) PABViewerTools* toolsBall;
 @end
 @implementation PABMetalView
 - (void)resetCursorRects {
@@ -44,6 +47,7 @@
 }
 - (void)setMediaInputEnabled:(BOOL)enabled {
     [super setMediaInputEnabled:enabled];
+    self.toolsBall.needsDisplay = YES;
     [self.window invalidateCursorRectsForView:self];
 }
 - (CALayer*)makeBackingLayer { return [CAMetalLayer layer]; }
@@ -66,6 +70,7 @@
 - (void)layout {
     [super layout];
     [self.statisticsOverlay placeInViewer];
+    [self.toolsBall placeInViewer];
     CAMetalLayer* metal = (CAMetalLayer*)self.layer;
     const NSRect backing = [self convertRectToBacking:self.bounds];
     metal.contentsScale = self.window.backingScaleFactor ?: 1.0;
@@ -275,8 +280,8 @@ public:
             // Full-size content views include the titlebar. Match the WebView's
             // unobscured content area before reserving its shared titlebar.
             frame = [parent convertRect:window_.contentLayoutRect fromView:nil];
-            frame.size.height = std::max(0.0,frame.size.height-42);
-            if (parent.flipped) frame.origin.y += 42;
+            frame.size.height = std::max(0.0,frame.size.height-pab_viewer_titlebar_height);
+            if (parent.flipped) frame.origin.y += pab_viewer_titlebar_height;
         }
         view_ = [[PABMetalView alloc] initWithFrame:frame];
         view_->mediaInput.width = width; view_->mediaInput.height = height; view_->mediaInput.rotation = rotation;
@@ -293,14 +298,22 @@ public:
             // The guide follows titlebar/fullscreen and window size changes;
             // autoresizing alone keeps a stale top inset after those changes.
             NSLayoutGuide* layout = window_.contentLayoutGuide;
-            top_constraint_ = [view_.topAnchor constraintEqualToAnchor:layout.topAnchor constant:42];
+            top_constraint_ = [view_.topAnchor constraintEqualToAnchor:layout.topAnchor constant:pab_viewer_titlebar_height];
             [NSLayoutConstraint activateConstraints:@[
-                [view_.leadingAnchor constraintEqualToAnchor:layout.leadingAnchor],
-                [view_.trailingAnchor constraintEqualToAnchor:layout.trailingAnchor],
+                [view_.leftAnchor constraintEqualToAnchor:layout.leftAnchor],
+                [view_.rightAnchor constraintEqualToAnchor:layout.rightAnchor],
                 top_constraint_,
                 [view_.bottomAnchor constraintEqualToAnchor:layout.bottomAnchor]
             ]];
             [parent layoutSubtreeIfNeeded];
+            view_.toolsBall = [[PABViewerTools alloc] initWithFrame:NSZeroRect];
+            view_.toolsBall->input = &view_->mediaInput;
+            [view_.toolsBall setAccessibilityElement:YES];
+            [view_.toolsBall setAccessibilityRole:NSAccessibilityButtonRole];
+            [view_.toolsBall setAccessibilityLabel:@"Remote desktop tools"];
+            view_.toolsBall.hidden = YES;
+            [view_ addSubview:view_.toolsBall];
+            [view_.toolsBall placeInViewer];
         }
         [view_ setNeedsLayout:YES];
         if (owns_window_) {
@@ -346,6 +359,15 @@ public:
     }
     void input_sink(std::function<bool(const InputPacket&)> sink) { require_main(); view_->mediaInput.sink = std::move(sink); }
     void cursor(const uint8_t* bytes, size_t size) {
+        if (size && bytes[0] == 5) {
+            require_main();
+            auto position = viewer_tools_position(bytes,size);
+            if (view_.toolsBall && !view_.toolsBall->drag.active) {
+                view_.toolsBall->drag.position = position;
+                [view_.toolsBall placeInViewer];
+            }
+            return;
+        }
         if (size && bytes[0] == 4) {
             require_main();
             if (size != 1) throw std::runtime_error("Invalid local pointer mode");
@@ -356,7 +378,8 @@ public:
             require_main();
             if (size != 2 || bytes[1] > 1) throw std::runtime_error("Invalid viewer layout");
             view_->mediaInput.fullscreen = bytes[1] != 0;
-            top_constraint_.constant = bytes[1] ? 0 : 42;
+            top_constraint_.constant = bytes[1] ? 0 : pab_viewer_titlebar_height;
+            view_.toolsBall.hidden = bytes[1] == 0;
             [view_.superview layoutSubtreeIfNeeded];
             if (bytes[1]) [view_.window makeFirstResponder:view_];
             view_.needsMediaRedraw = YES; return;
@@ -368,7 +391,7 @@ public:
             if (!text) throw std::runtime_error("Invalid viewer statistics text");
             if (!view_.statisticsOverlay && text.length) {
                 view_.statisticsOverlay = [[PABViewerStats alloc] initWithFrame:NSZeroRect];
-                [view_ addSubview:view_.statisticsOverlay positioned:NSWindowAbove relativeTo:nil];
+                [view_ addSubview:view_.statisticsOverlay positioned:NSWindowBelow relativeTo:view_.toolsBall];
             }
             view_.statisticsOverlay.statisticsText = text;
             view_.statisticsOverlay.hidden = !text.length;

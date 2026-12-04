@@ -11,6 +11,7 @@ class ViewerStats {
     UINT dpi_ = 0;
     std::wstring text_;
     std::function<void()> clicked_;
+    WebToolsCutouts tools_screen_, tools_holes_;
     static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM key, LPARAM param) {
         auto* self = reinterpret_cast<ViewerStats*>(GetWindowLongPtrW(window,GWLP_USERDATA));
         if (message == WM_NCCREATE) {
@@ -52,9 +53,10 @@ public:
                 0,0,1,1,GetAncestor(parent,GA_ROOT),nullptr,cls.hInstance,this);
             if (!window_ || !SetLayeredWindowAttributes(window_,0,215,LWA_ALPHA)) throw std::runtime_error("Cannot create viewer statistics: "+std::to_string(GetLastError()));
         }
-        if (window_) { layout(); InvalidateRect(window_,nullptr,TRUE); }
+        if (window_) { layout(tools_screen_); InvalidateRect(window_,nullptr,TRUE); }
     }
-    void layout() {
+    void layout(const WebToolsCutouts& tools_screen) {
+        tools_screen_ = tools_screen;
         if (!window_ || !IsWindow(parent_)) return;
         const bool visible = !text_.empty() && IsWindowVisible(parent_) && !IsIconic(GetAncestor(parent_,GA_ROOT));
         if (bool(IsWindowVisible(window_)) != visible) ShowWindow(window_,visible ? SW_SHOWNOACTIVATE : SW_HIDE);
@@ -70,9 +72,21 @@ public:
         const int height = (std::min)(MulDiv(24+lines*19,dpi_,96),static_cast<int>((std::max)(1L,bounds.bottom-gap*2)));
         const int x = (std::max)(0L,bounds.right-width-gap), y = (std::max)(0L,bounds.bottom-height-gap);
         RECT current{}; GetWindowRect(window_,&current); POINT point{x,y}; ClientToScreen(parent_,&point);
-        if (current.left!=point.x || current.top!=point.y || current.right-current.left!=width || current.bottom-current.top!=height) {
+        const auto corner = MulDiv(12,dpi_,96);
+        const RECT bounds_screen{point.x,point.y,point.x+width,point.y+height};
+        const auto relative = [&](RECT hole) {
+            RECT overlap{};
+            if (!IntersectRect(&overlap,&bounds_screen,&hole)) return RECT{};
+            OffsetRect(&hole,-point.x,-point.y);
+            return hole;
+        };
+        const WebToolsCutouts holes{relative(tools_screen_.ball),relative(tools_screen_.panel),relative(tools_screen_.submenu)};
+        const bool resized = current.right-current.left!=width || current.bottom-current.top!=height;
+        if (current.left!=point.x || current.top!=point.y || resized)
             SetWindowPos(window_,nullptr,point.x,point.y,width,height,SWP_NOACTIVATE|SWP_NOZORDER);
-            SetWindowRgn(window_,CreateRoundRectRgn(0,0,width+1,height+1,MulDiv(12,dpi_,96),MulDiv(12,dpi_,96)),TRUE);
+        if (resized || !tools_holes_.equals(holes)) {
+            apply_tools_region(window_,CreateRoundRectRgn(0,0,width+1,height+1,corner,corner),holes,MulDiv(24,dpi_,96));
+            tools_holes_ = holes;
         }
     }
 };

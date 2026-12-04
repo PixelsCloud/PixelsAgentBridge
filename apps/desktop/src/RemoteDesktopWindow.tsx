@@ -2,7 +2,7 @@ import { userFacingError } from "./userFacingError";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Bug, Clipboard, Expand, Maximize2, Minus, Moon, MousePointer2, Shrink, Sun, X } from "lucide-react";
+import { Activity, Clipboard, Expand, Gauge, Keyboard, Maximize2, Minus, Monitor, Moon, MousePointer2, Shrink, Sun, X } from "lucide-react";
 import brand from "./assets/brand.svg";
 import "./windowChrome.css";
 import "./remoteDesktop.css";
@@ -10,6 +10,7 @@ import type { Assistance } from "./DesktopAssistanceNotice";
 import { initialLanguage } from "./i18n";
 import { useViewerFullscreen } from "./useViewerFullscreen";
 import { pipelineRows, type PipelinePerformance } from "./remoteDesktopDiagnostics";
+import FloatingViewerTools, { type ViewerTool } from "./FloatingViewerTools";
 
 type Screen = { id: string; name: string; desktop_width: number; desktop_height: number; primary: boolean };
 type Quality = { session_id: string; generation: number; capture_fps_milli: number; encoder_target_bps: number | null };
@@ -41,6 +42,7 @@ export default function RemoteDesktopWindow() {
   const [assistance, setAssistance] = useState<Assistance[]>([]);
   const [statisticsExpanded, setStatisticsExpanded] = useState(false);
   const [title, setTitle] = useState(text.title);
+  const [toolsSlot, setToolsSlot] = useState<HTMLDivElement | null>(null);
   const [dark, setDark] = useState(() => localStorage.getItem("pab.theme") === "dark");
   const clipboardEnabled = status.clipboard_enabled !== false;
   const clipboardState = status.clipboard_state || "waiting";
@@ -164,23 +166,49 @@ export default function RemoteDesktopWindow() {
   const overlayText = statisticsExpanded ? statisticsText : "";
   useEffect(() => {
     if (status.phase !== "viewing") return;
-    // Native video covers DOM panels. Visibility belongs to this titlebar button.
+    // The native renderer draws the diagnostics over the video.
     void invoke("desktop_viewer_overlay", { text: overlayText })
       .catch(cause => setError(String(cause)));
   }, [overlayText, status.phase]);
   const windowAction = (action: Promise<unknown>) => { void action.catch(cause => setError(String(cause))); };
+  const canConfigure = !busy && status.phase === "viewing";
+  const canRetry = ["failed", "occupied", "taken_over"].includes(status.phase);
+  const tools: ViewerTool[] = [
+    { label: text.screen, icon: Monitor, enabled: canConfigure && Boolean(opened?.screens.length), children: opened?.screens.map(screen => ({
+      label: `${screen.name} · ${screen.desktop_width} × ${screen.desktop_height}`,
+      checked: opened.config.screen.id === screen.id,
+      run: () => void control({ screen: screen.id }),
+    })) ?? [] },
+    { label: english ? "Frame rate" : "帧率", icon: Gauge, enabled: canConfigure, children: [15, 30, 60].map(fps => ({
+      label: `${fps} FPS`, checked: (opened?.config.fps ?? 30) === fps, run: () => void control({ fps }),
+    })) },
+    { label: status.input_enabled ? inputText.disable : inputText.enable, icon: MousePointer2, checked: Boolean(status.input_enabled),
+      enabled: canConfigure && Boolean(status.input_ready && opened?.input_supported), run: () => void control({ inputEnabled: !status.input_enabled }) },
+    { label: english ? "Clipboard" : "剪贴板", icon: Clipboard, children: [
+      { label: clipboardEnabled ? clipboardText.disable : clipboardText.enable, checked: clipboardEnabled, enabled: canConfigure,
+        run: () => void control({ clipboardEnabled: !clipboardEnabled }) },
+      { label: baseClipboardHint, enabled: false, hint: true, run: () => {} },
+      { label: fileClipboardHint, enabled: false, hint: true, run: () => {} },
+    ] },
+    ...(status.remote_os === "windows" ? [{
+      label: "Ctrl + Alt + Delete", icon: Keyboard, enabled: canConfigure && Boolean(status.input_enabled), run: () => void control({ secureAttention: true }),
+    }] : []),
+    { label: statisticsTitle, icon: Activity, checked: statisticsExpanded, run: () => setStatisticsExpanded(value => !value) },
+    { label: fullscreen ? text.exitFull : text.full, icon: fullscreen ? Shrink : Expand, run: () => void toggleFullscreen() },
+  ];
 
   return <main className={`remote-desktop${fullscreen ? " remote-desktop-fullscreen" : ""}`}>
     <header className="titlebar remote-desktop-toolbar" hidden={fullscreen}
       onMouseDown={event => {
-        if (event.button !== 0 || event.detail !== 1 || (event.target as HTMLElement).closest("button, select, .remote-desktop-controls, .window-controls")) return;
+        if (event.button !== 0 || event.detail !== 1 || (event.target as HTMLElement).closest("button, .window-controls")) return;
         event.preventDefault(); windowAction(appWindow.startDragging());
       }}
       onDoubleClick={event => {
-        if ((event.target as HTMLElement).closest("button, select, .remote-desktop-controls, .window-controls")) return;
+        if ((event.target as HTMLElement).closest("button, .window-controls")) return;
         windowAction(appWindow.toggleMaximize());
       }}>
       <div className="titlebar-identity remote-desktop-title" title={title}><img className="brand-mark" src={brand} alt="" /><strong>{title}</strong></div>
+      <div className="remote-desktop-tools-slot" ref={setToolsSlot} />
       <span className="remote-desktop-phase" role="status">{phase}</span>
       {error && <span className="remote-desktop-control-error" role="alert" title={userFacingError(error)}>{userFacingError(error)}</span>}
       {status.clipboard_state === "paste_failed" && <span className="remote-desktop-control-error" role="alert" title={clipboardText.paste_failed}>{english ? "Paste not sent" : "未发送粘贴"}</span>}
@@ -188,23 +216,6 @@ export default function RemoteDesktopWindow() {
       {assistance[0] && <AssistanceCompletion key={assistance[0].assistance_id}
         request={assistance[0]} count={assistance.length} viewing={status.phase === "viewing"}
         onComplete={id => setAssistance(rows => rows.filter(row => row.assistance_id !== id))} />}
-      <div className="remote-desktop-controls">
-        <select aria-label={text.screen} disabled={busy || status.phase !== "viewing"} value={opened?.config.screen.id || ""} onChange={event => void control({ screen: event.target.value })}>
-          {!opened && <option value="">{text.screen}</option>}
-          {opened?.screens.map(screen => <option key={screen.id} value={screen.id}>{screen.name} · {screen.desktop_width} × {screen.desktop_height}</option>)}
-        </select>
-        <select aria-label="FPS" value={opened?.config.fps || 30} disabled={busy || status.phase !== "viewing"} onChange={event => void control({ fps: Number(event.target.value) })}>
-          <option value={15}>15 FPS</option><option value={30}>30 FPS</option><option value={60}>60 FPS</option>
-        </select>
-        <button className="remote-desktop-control-toggle" aria-label={status.input_enabled ? inputText.disable : inputText.enable} title={status.input_enabled ? inputText.disable : inputText.enable} aria-pressed={Boolean(status.input_enabled)} disabled={busy || status.phase !== "viewing" || !status.input_ready || !opened?.input_supported} onClick={() => void control({ inputEnabled: !status.input_enabled })}><MousePointer2 size={14} /><span>{status.input_enabled ? inputText.disable : inputText.enable}</span></button>
-        <button className="remote-desktop-icon-button" aria-label={clipboardEnabled ? clipboardText.disable : clipboardText.enable}
-          title={clipboardHint} aria-pressed={clipboardEnabled} disabled={busy || status.phase !== "viewing"}
-          onClick={() => void control({ clipboardEnabled: !clipboardEnabled })}><Clipboard size={15} /></button>
-        {status.remote_os === "windows" && <button className="remote-desktop-sas" disabled={busy || status.phase !== "viewing" || !status.input_enabled} onClick={() => void control({ secureAttention: true })}>Ctrl + Alt + Delete</button>}
-        <button className="remote-desktop-icon-button" aria-label={statisticsTitle} title={statisticsTitle} aria-expanded={statisticsExpanded} aria-pressed={statisticsExpanded} onClick={() => setStatisticsExpanded(value => !value)}><Bug size={16} /></button>
-        <button className="remote-desktop-icon-button" aria-label={fullscreen ? text.exitFull : text.full} title={fullscreen ? text.exitFull : text.full} aria-pressed={fullscreen} onClick={() => void toggleFullscreen()}>{fullscreen ? <Shrink size={15} /> : <Expand size={15} />}</button>
-        {["failed", "occupied", "taken_over"].includes(status.phase) && <button disabled={busy} onClick={() => void control({ retry: true })}>{text.retry}</button>}
-      </div>
       <div className="window-controls">
         <button className="remote-desktop-theme" aria-label={english ? "Switch theme" : "切换主题"} title={english ? "Switch theme" : "切换主题"} onClick={() => { const next = !dark; localStorage.setItem("pab.theme", next ? "dark" : "light"); setDark(next); }}>{dark ? <Sun /> : <Moon />}</button>
         <button aria-label={english ? "Minimize" : "最小化"} title={english ? "Minimize" : "最小化"} onClick={() => windowAction(appWindow.minimize())}><Minus /></button>
@@ -212,6 +223,16 @@ export default function RemoteDesktopWindow() {
         <button className="close" aria-label={english ? "Close window" : "关闭窗口"} title={english ? "Close window" : "关闭窗口"} onClick={() => void requestClose()}><X /></button>
       </div>
     </header>
+    <FloatingViewerTools
+      label={english ? "Remote desktop tools" : "远程桌面工具"}
+      tools={tools}
+      titlebarSlot={toolsSlot}
+      fullscreen={fullscreen}
+      controlling={Boolean(status.input_enabled)}
+      frameReady={Boolean(status.frame_ready)}
+      error={error ? userFacingError(error) : undefined}
+      onError={setError}
+    />
     <section className="remote-desktop-placeholder">
       {status.phase === "occupied" ? <>
         <p role="alert">{english ? "This device is being controlled by another session." : "这台设备正在被其他会话控制。"}</p>
@@ -221,6 +242,7 @@ export default function RemoteDesktopWindow() {
       </> : status.phase === "taken_over" ? <p role="alert">{english ? "This session was taken over by another controller. Your input has been released." : "当前会话已被其他控制端接管，键盘和鼠标控制已释放。"}</p>
       : (error || status.error) ? <p role="alert">{userFacingError(error || status.error)}</p>
       : <p>{status.phase === "ended" ? text.ended : text.waiting}</p>}
+      {canRetry && <button disabled={busy} onClick={() => void control({ retry: true })}>{text.retry}</button>}
     </section>
     <aside className="remote-desktop-statistics" aria-label={statisticsTitle} hidden={!statisticsExpanded}>
       <strong>{statisticsTitle}</strong><dl>{diagnostics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd

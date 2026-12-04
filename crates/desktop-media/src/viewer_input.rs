@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 use pab_protocol::{DesktopMouseButton, RemoteDesktopInput};
 use std::{
+    collections::VecDeque,
     io,
     sync::{
         Arc,
@@ -20,12 +21,17 @@ enum Event {
     Wheel { x: u16, y: u16, delta: i16 },
     Mode(bool),
     ExitFullscreen,
+    Tools { position: Option<(u16, u16)> },
+    DismissTools,
     Focus { enabled: bool, focused: bool, foreground: bool, requests: u16, failures: u16 },
 }
 /// Local actions cannot be serialized as remote keyboard input.
 pub enum NativeViewerEvent {
     Input(RemoteDesktopInput),
     ExitFullscreen,
+    /// Local tools button. A drag supplies the new normalized position.
+    Tools { position: Option<(u16, u16)> },
+    DismissTools,
     /// Local collection state only, never forwarded as remote input.
     Focus { enabled: bool, focused: bool, foreground: bool, requests: u16, failures: u16 },
 }
@@ -36,7 +42,7 @@ pub struct NativeViewerInput {
     inbox: Inbox,
     reader: Option<tokio::task::JoinHandle<()>>,
     pending: Option<RemoteDesktopInput>,
-    exit_fullscreen: bool,
+    pending_chrome: VecDeque<NativeViewerEvent>,
 }
 enum Control {
     Pipe(Arc<Mutex<ChildStdin>>),
@@ -129,7 +135,7 @@ impl NativeViewerInput {
             inbox,
             reader: Some(reader),
             pending: None,
-            exit_fullscreen: false,
+            pending_chrome: VecDeque::new(),
         }
     }
     #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -143,7 +149,7 @@ impl NativeViewerInput {
                 inbox,
                 reader: None,
                 pending: None,
-                exit_fullscreen: false,
+                pending_chrome: VecDeque::new(),
             },
             sink,
         )
@@ -164,15 +170,16 @@ impl NativeViewerInput {
         // those events; they must never be delivered under a new input lease.
         loop {
             let event = self.inbox.next_raw().await?;
-            if matches!(event, Event::ExitFullscreen) {
-                self.exit_fullscreen = true;
-            }
-            if let Event::Mode(actual) = event {
-                return if actual == enabled {
+            match event {
+                Event::ExitFullscreen => self.pending_chrome.push_back(NativeViewerEvent::ExitFullscreen),
+                Event::Tools { position } => self.pending_chrome.push_back(NativeViewerEvent::Tools { position }),
+                Event::DismissTools => self.pending_chrome.push_back(NativeViewerEvent::DismissTools),
+                Event::Mode(actual) => return if actual == enabled {
                     Ok(())
                 } else {
                     Err(io::Error::other("native input mode mismatch"))
-                };
+                },
+                _ => {}
             }
         }
     }
@@ -184,8 +191,8 @@ impl NativeViewerInput {
         }
     }
     pub async fn next_event(&mut self) -> io::Result<NativeViewerEvent> {
-        if std::mem::take(&mut self.exit_fullscreen) {
-            return Ok(NativeViewerEvent::ExitFullscreen);
+        if let Some(event) = self.pending_chrome.pop_front() {
+            return Ok(event);
         }
         if let Some(event) = self.pending.take() {
             return Ok(NativeViewerEvent::Input(event));
@@ -194,6 +201,8 @@ impl NativeViewerInput {
             match self.inbox.next_raw().await? {
                 Event::Input(event) => return Ok(NativeViewerEvent::Input(event)),
                 Event::ExitFullscreen => return Ok(NativeViewerEvent::ExitFullscreen),
+                Event::Tools { position } => return Ok(NativeViewerEvent::Tools { position }),
+                Event::DismissTools => return Ok(NativeViewerEvent::DismissTools),
                 Event::Focus { enabled, focused, foreground, requests, failures } =>
                     return Ok(NativeViewerEvent::Focus { enabled, focused, foreground, requests, failures }),
                 Event::Wheel { x, y, delta } => {
@@ -442,6 +451,9 @@ mod tests {
     }
 }
 fn decode(packet: [u8; 8]) -> Option<Event> {
+    if packet[0] == 11 {
+        return packet[1..].iter().all(|value| *value == 0).then_some(Event::DismissTools);
+    }
     if packet[0] == 8 {
         return packet[1..]
             .iter()
@@ -455,6 +467,11 @@ fn decode(packet: [u8; 8]) -> Option<Event> {
     let y = u16::from_le_bytes([packet[3], packet[4]]);
     let value = u16::from_le_bytes([packet[5], packet[6]]);
     let down = packet[7] != 0;
+    if packet[0] == 10 {
+        return (value == 0 && (down || (x == 0 && y == 0))).then_some(Event::Tools {
+            position: down.then_some((x, y)),
+        });
+    }
     if packet[0] == 9 {
         return (value <= 7 && !down).then_some(Event::Focus {
             enabled: value & 1 != 0, focused: value & 2 != 0, foreground: value & 4 != 0,

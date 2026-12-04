@@ -14,6 +14,7 @@ mod close;
 mod recovery;
 mod clipboard;
 mod takeover;
+mod tools_menu;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[tauri::command]
@@ -39,6 +40,81 @@ pub async fn desktop_viewer_fullscreen(
     let owner = state.owner(&window).await?;
     chrome::set_fullscreen(&window, &owner, fullscreen)?;
     Ok(fullscreen)
+}
+
+#[tauri::command]
+pub(crate) async fn desktop_viewer_tools_menu(
+    window: WebviewWindow,
+    state: State<'_, RemoteDesktopState>,
+    request: u32,
+    items: Vec<tools_menu::Item>,
+    x: Option<f64>,
+    y: Option<f64>,
+) -> Result<(), String> {
+    let owner = state.owner(&window).await?;
+    if items.len() > 12 || items.iter().any(|item| {
+        matches!(item, tools_menu::Item::Group { children, .. } if children.len() > pab_protocol::DESKTOP_MAX_SCREENS)
+    }) {
+        return Err("invalid remote desktop tools menu".into());
+    }
+    let position = match (x, y) {
+        (None, None) => None,
+        (Some(x), Some(y)) if x.is_finite() && y.is_finite() => {
+            Some(tools_menu::position(&window, x, y).map_err(|error| error.to_string())?)
+        }
+        _ => return Err("invalid remote desktop tools menu position".into()),
+    };
+    let menu = tools_menu::build(&window, request, items).map_err(|error| error.to_string())?;
+    // GTK shows the popup asynchronously. Keep it alive until the next menu or viewer close.
+    *owner.tools_menu.lock().await = Some(menu.clone());
+    match position {
+        Some(position) => window.popup_menu_at(&menu, position),
+        None => window.popup_menu(&menu),
+    }.map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub(crate) async fn desktop_viewer_tools_position(
+    window: WebviewWindow,
+    state: State<'_, RemoteDesktopState>,
+    position: Option<tools_menu::Position>,
+) -> Result<tools_menu::Position, String> {
+    let owner = state.owner(&window).await?;
+    if let Some(position) = position {
+        position.save().await?;
+        owner.tools_position.send_replace(position);
+    }
+    let current = *owner.tools_position.borrow();
+    Ok(current)
+}
+
+#[tauri::command]
+pub(crate) async fn desktop_viewer_tools_regions(
+    window: WebviewWindow,
+    state: State<'_, RemoteDesktopState>,
+    ball: Option<tools_menu::RegionBounds>,
+    panel: Option<tools_menu::RegionBounds>,
+    submenu: Option<tools_menu::RegionBounds>,
+    wait_for_video: bool,
+) -> Result<bool, String> {
+    let bounds = [
+        ball.map(tools_menu::RegionBounds::native).transpose()?,
+        panel.map(tools_menu::RegionBounds::native).transpose()?,
+        submenu.map(tools_menu::RegionBounds::native).transpose()?,
+    ];
+    // Changes affect only this viewer's local compositing and hit targets.
+    let owner = state.windows.lock().await.get(window.label()).cloned()
+        .ok_or("remote desktop window is closed")?;
+    let mut revision = 0;
+    owner.tools_regions.send_modify(|regions| {
+        regions.revision += 1;
+        regions.bounds = bounds;
+        revision = regions.revision;
+    });
+    if !wait_for_video { return Ok(false); }
+    let mut applied = owner.applied_tools_regions.subscribe();
+    Ok(tokio::time::timeout(Duration::from_secs(2), applied.wait_for(|applied| *applied >= revision))
+        .await.is_ok_and(|result| result.is_ok()))
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -168,6 +244,10 @@ struct Owner {
     requests: Mutex<Option<mpsc::Receiver<Command>>>,
     status: watch::Sender<ViewerStatus>,
     overlay: watch::Sender<String>,
+    tools_menu: Mutex<Option<tauri::menu::Menu<tauri::Wry>>>,
+    tools_position: watch::Sender<tools_menu::Position>,
+    tools_regions: watch::Sender<tools_menu::Regions>,
+    applied_tools_regions: watch::Sender<u64>,
     fullscreen: watch::Sender<bool>,
     #[cfg(windows)]
     restore_maximized: AtomicBool,
@@ -343,6 +423,10 @@ pub(crate) async fn open_window(
         status,
         task: Mutex::new(None),
         overlay: watch::channel(String::new()).0,
+        tools_menu: Mutex::new(None),
+        tools_position: watch::channel(tools_menu::Position::load()).0,
+        tools_regions: watch::channel(tools_menu::Regions::default()).0,
+        applied_tools_regions: watch::channel(0).0,
         fullscreen: watch::channel(false).0,
         #[cfg(windows)]
         restore_maximized: AtomicBool::new(false),
@@ -384,6 +468,7 @@ pub(crate) async fn open_window(
     };
     match built {
         Ok(created) => {
+            created.on_menu_event(tools_menu::on_menu_event);
             let closed_label = label.clone();
             let closing_window = created.clone();
             created.on_window_event(move |event| {
@@ -799,8 +884,12 @@ async fn stream(
                 .map_err(StreamFailure::renderer)?;
             let mut overlay = owner.overlay.subscribe();
             let mut fullscreen = owner.fullscreen.subscribe();
+            let mut tools_position = owner.tools_position.subscribe();
+            let mut tools_regions = owner.tools_regions.subscribe();
             overlay.mark_changed();
             fullscreen.mark_changed();
+            tools_position.mark_changed();
+            tools_regions.mark_changed();
             loop {
                 // Keep an in-progress cursor read alive across local HUD updates.
                 // Cancelling/restarting it could discard a partial cursor packet.
@@ -828,6 +917,30 @@ async fn stream(
                                 tokio::time::timeout(Duration::from_secs(5), renderer.overlay(&text)).await
                                     .map_err(|_| StreamFailure::renderer("viewer overlay submission timed out"))?
                                     .map_err(StreamFailure::renderer)?;
+                            }
+                            changed = tools_position.changed() => {
+                                changed.map_err(|_| StreamFailure::renderer("viewer tools closed"))?;
+                                let position = *tools_position.borrow_and_update();
+                                #[cfg(not(windows))]
+                                {
+                                    let (x, y) = position.native();
+                                    tokio::time::timeout(Duration::from_secs(5), renderer.tools_position(x, y)).await
+                                        .map_err(|_| StreamFailure::renderer("viewer tools position submission timed out"))?
+                                        .map_err(StreamFailure::renderer)?;
+                                }
+                                #[cfg(windows)]
+                                let _ = position;
+                            }
+                            changed = tools_regions.changed() => {
+                                changed.map_err(|_| StreamFailure::renderer("viewer tools regions closed"))?;
+                                let regions = *tools_regions.borrow_and_update();
+                                #[cfg(windows)]
+                                {
+                                    tokio::time::timeout(Duration::from_secs(5), renderer.tools_regions(regions.bounds)).await
+                                        .map_err(|_| StreamFailure::renderer("viewer tools regions submission timed out"))?
+                                        .map_err(StreamFailure::renderer)?;
+                                }
+                                owner.applied_tools_regions.send_replace(regions.revision);
                             }
                         }
                     }
@@ -1096,6 +1209,21 @@ async fn stream(
                                 paste_work=None;paste_chord=None;
                                 // Native focus must consume Esc locally, including its key-up.
                                 chrome::set_fullscreen(window, owner, false).map_err(StreamFailure::renderer)?;
+                            }
+                            pab_desktop_media::NativeViewerEvent::Tools { position } => {
+                                if let Some((x, y)) = position {
+                                    let position = tools_menu::Position::from_native(x, y);
+                                    owner.tools_position.send_replace(position);
+                                    let _ = window.emit_to(window.label(), "desktop-viewer-tools-position", position);
+                                    if let Err(error) = position.save().await {
+                                        tracing::warn!(%error, "could not save floating tools position");
+                                    }
+                                } else {
+                                    let _ = window.emit_to(window.label(), "desktop-viewer-tools-open", ());
+                                }
+                            }
+                            pab_desktop_media::NativeViewerEvent::DismissTools => {
+                                let _ = window.emit_to(window.label(), "desktop-viewer-tools-dismiss", ());
                             }
                             pab_desktop_media::NativeViewerEvent::Focus { enabled: collecting, focused, foreground, requests, failures } => {
                                 if !collecting || !focused || !foreground {paste_work=None;paste_chord=None;}

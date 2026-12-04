@@ -21,12 +21,23 @@ const status = () => ({ phase, opened, input_ready: inputReady, input_enabled: i
 const fixture = (window as any).fixture = {
   calls: [] as any[], reject: false, rejectFullscreen: false,
   holdFullscreen: false, releaseFullscreen: undefined as (() => void) | undefined,
+  holdRegionAck: false, releaseRegionAck: undefined as (() => void) | undefined,
   takeoverAnswers: [] as boolean[], takeoverDialogs: 0,
   closeAnswers: [] as boolean[], closeDialogs: 0, closed: false, rejectClose: false,
   holdClose: false, releaseClose: undefined as (() => void) | undefined,
   assistance: [] as any[],
   holdCompletion: [] as string[],
   deferredCompletion: {} as Record<string, { resolve: () => void; reject: (message: string) => void }>,
+  menu: null as { request: number; items: unknown[] } | null,
+  selectTool(request: number, action: number) {
+    callbacks.get(listeners.get("desktop-viewer-tool-selected")!)?.({ payload: { request, action } });
+  },
+  openNativeTools() {
+    callbacks.get(listeners.get("desktop-viewer-tools-open")!)?.({ payload: null });
+  },
+  dismissWebTools() {
+    callbacks.get(listeners.get("desktop-viewer-tools-dismiss")!)?.({ payload: null });
+  },
   decoder(value: string | null) { decoder = value; fixture.emit(status()); },
   performance(value: unknown) { callbacks.get(listeners.get("desktop-viewer-performance")!)?.({ payload: value }); },
   clipboard(value: string) { clipboardState = value; fixture.emit(status()); },
@@ -72,6 +83,18 @@ const fixture = (window as any).fixture = {
       return confirmed;
     }
     if (command === "desktop_viewer_overlay") return null;
+    if (command === "desktop_viewer_tools_menu") { fixture.menu = args; return null; }
+    if (command === "desktop_viewer_tools_regions") {
+      if (fixture.holdRegionAck && args.waitForVideo) {
+        await new Promise<void>(resolve => { fixture.releaseRegionAck = resolve; });
+      }
+      return true;
+    }
+    if (command === "desktop_viewer_tools_position") {
+      const key = "test-viewer-tools-position";
+      if (args?.position) localStorage.setItem(key, JSON.stringify(args.position));
+      return JSON.parse(localStorage.getItem(key) || '{"x":0.04,"y":0.5}');
+    }
     if (command === "desktop_viewer_assistance") return fixture.assistance;
     if (command === "desktop_viewer_assistance_complete") {
       if (fixture.holdCompletion.includes(args.id)) {

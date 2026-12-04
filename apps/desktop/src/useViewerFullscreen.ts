@@ -48,6 +48,7 @@ export function useViewerFullscreen(onError: (error: string) => void) {
     void sync();
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || !actual.current) return;
+      if (event.target instanceof Element && event.target.closest("[data-viewer-tools-open]")) return;
       event.preventDefault(); event.stopImmediatePropagation();
       void setFullscreen(false);
     };

@@ -231,6 +231,11 @@ impl MacCursorRenderer {
     pub async fn fullscreen(&mut self, enabled: bool) -> Result<(), Error> {
         self.send(vec![3, u8::from(enabled)]).await
     }
+    pub async fn tools_position(&mut self, x: u16, y: u16) -> Result<(), Error> {
+        let [xl, xh] = x.to_le_bytes();
+        let [yl, yh] = y.to_le_bytes();
+        self.send(vec![5, xl, xh, yl, yh]).await
+    }
     pub async fn overlay(&mut self, text: &str) -> Result<(), Error> {
         if text.len() > 2048 {
             return Err("viewer statistics too large".into());
