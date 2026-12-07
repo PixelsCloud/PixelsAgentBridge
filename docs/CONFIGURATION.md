@@ -94,7 +94,7 @@ relayUrl = ""
 
 ## 自动接入 AI Agent
 
-Windows、macOS、Linux Desktop 在启动时检测当前用户已安装的 Codex、Kimi Code、Claude Code、DeepSeek Harness 和 OpenCode，验证本机 MCP 后合并 Pixels 配置。未检测到客户端不创建其配置，不安装客户端。已正确接入的不重复写入；同名第三方 MCP、损坏的文件或不兼容权限不会被覆盖。
+Windows、macOS、Linux Desktop 在启动时检测当前用户已安装的 Codex、Kimi Code、Claude Code、DeepSeek Harness、OpenCode 和 Cursor，验证本机 MCP 后合并 Pixels 配置。未检测到客户端不创建其配置，不安装客户端。已正确接入的不重复写入；同名第三方 MCP、损坏的文件或不兼容权限不会被覆盖。
 
 `agent-integrations.toml` 与 `operator-server.toml` 同级，不随服务切换清除。缺省自动接入；示例：
 
@@ -107,9 +107,12 @@ kimi = true
 claude = false
 deepseek = true
 opencode = true
+cursor = true
 ```
 
 `auto_connect = false` 停止自动配置写入，保留已经存在的接入，仍可手动启用。各客户端未填写时默认为 `true`。设置页主动关闭的接入会保存为 `false`，下次启动不会重新打开；重新启用则恢复为 `true`。宿主需要新建会话或重启才能加载更新，Pixels 不结束现有 Agent 会话。Linux 无界面版不运行 Desktop 的自动扫描，需手动注册 `run-mcp.sh`。
+
+Cursor 的注册项位于当前用户的 `~/.cursor/mcp.json`。在 Cursor 的「Customize → MCPs」中可查看 `pixels` 的连接和工具状态。
 
 ## 保持原格式的内容
 

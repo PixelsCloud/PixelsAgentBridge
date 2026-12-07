@@ -25,7 +25,7 @@ Pixels Agent Bridge 通过 MCP 将 AI Agent 与计算机、Android 设备连接�
 - **桌面管理**：管理设备、查看本地任务记录和各 Agent 的 MCP 连接。支持简体中文、英文及亮暗主题。
 - **账号与 Web 后台**：登录、管理用户和设备，设置 Relay 节点容量、监控连接、维护节点及停用／恢复。任务记录只保存在本地，不上传服务端。
 
-Desktop 启动时自动检测并接入已安装的 **Codex、Kimi Code、Claude Code、DeepSeek Harness、OpenCode**。未安装的直接跳过，保留已有配置，主动关闭的接入不会重新开启。其他客户端及无界面安装可手动配置 stdio MCP。
+Desktop 启动时自动检测并接入已安装的 **Codex、Kimi Code、Claude Code、DeepSeek Harness、OpenCode、Cursor**。未安装的直接跳过，保留已有配置，主动关闭的接入不会重新开启。其他客户端及无界面安装可手动配置 stdio MCP。
 
 完整流程与平台限制见[功能与使用说明](docs/FIRST_VERSION.md)。本文描述当前源码，已安装软件提供的功能以对应发行包为准。
 

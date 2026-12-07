@@ -69,6 +69,28 @@ pub(super) fn find_agent(
     None
 }
 
+pub(super) fn cursor_installation(home: Option<&Path>) -> Option<PathBuf> {
+    #[cfg(windows)]
+    let candidates = [
+        env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .or_else(|| home.map(|path| path.join("AppData/Local")))
+            .map(|path| path.join("Programs/cursor/Cursor.exe")),
+        env::var_os("ProgramFiles").map(|path| PathBuf::from(path).join("Cursor/Cursor.exe")),
+    ];
+    #[cfg(target_os = "macos")]
+    let candidates = [
+        home.map(|path| path.join("Applications/Cursor.app/Contents/Resources/app/bin/cursor")),
+        Some(PathBuf::from("/Applications/Cursor.app/Contents/Resources/app/bin/cursor")),
+    ];
+    #[cfg(target_os = "linux")]
+    let candidates = [
+        home.map(|path| path.join(".local/opt/Cursor/cursor")),
+        Some(PathBuf::from("/opt/Cursor/cursor")),
+    ];
+    candidates.into_iter().flatten().find(|path| path.is_file())
+}
+
 fn npm_entry(root: &Path, package: &str, executable: &str) -> Option<PathBuf> {
     let manifest: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(root.join("package.json")).ok()?).ok()?;

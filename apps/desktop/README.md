@@ -55,8 +55,8 @@ does not proxy agent commands or file data. Reporting reconnects after Desktop r
 
 ## AI agent integration
 
-Desktop startup detects installed Codex, Kimi Code, Claude Code, DeepSeek Harness
-and OpenCode clients, verifies the installed MCP binary, and registers `pixels`
+Desktop startup detects installed Codex, Kimi Code, Claude Code, DeepSeek Harness,
+OpenCode, and Cursor clients, verifies the installed MCP binary, and registers `pixels`
 for the current user. Missing clients are skipped. Existing unrelated settings
 are preserved, conflicts are not overwritten, and already-correct entries are
 not rewritten. Settings → AI Agent retains repair, enable and disable controls.

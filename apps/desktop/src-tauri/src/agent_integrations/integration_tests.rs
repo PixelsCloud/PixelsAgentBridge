@@ -44,6 +44,21 @@ fn client_detection_refresh_observes_newly_installed_launcher() {
     assert!(discovery::find_agent(AgentId::Deepseek, &dirs, &[]).is_none());
 }
 
+#[test]
+fn cursor_detects_editor_and_named_agent_launcher() {
+    let root = tempfile::tempdir().unwrap();
+    let directories = [root.path().join("bin")];
+    let extension = if cfg!(windows) { ".exe" } else { "" };
+    write(&directories[0].join(format!("agent{extension}")), "unrelated");
+    assert!(discovery::find_agent(AgentId::Cursor, &directories, &[]).is_none());
+    for name in ["cursor", "cursor-agent"] {
+        let path = directories[0].join(format!("{name}{extension}"));
+        write(&path, "fixture");
+        assert_eq!(discovery::find_agent(AgentId::Cursor, &directories, &[]), Some(path.clone()));
+        fs::remove_file(path).unwrap();
+    }
+}
+
 fn fixture(id: AgentId) -> (tempfile::TempDir, Location, PathBuf) {
     let root = tempfile::tempdir().unwrap();
     let binary = root.path().join(if cfg!(windows) {
@@ -59,7 +74,7 @@ fn fixture(id: AgentId) -> (tempfile::TempDir, Location, PathBuf) {
 
 #[test]
 fn jsonc_clients_preserve_comments_and_other_services() {
-    for (id, field) in [(AgentId::Opencode, "mcp")] {
+    for (id, field) in [(AgentId::Opencode, "mcp"), (AgentId::Cursor, "mcpServers")] {
         let (_root, paths, binary) = fixture(id);
         let original = format!(
             "{{\n  // Keep this model comment\n  \"model\": \"fixture/model\",\n  \"{field}\": {{\n    // Other server comment\n    \"other\": {{\"command\": [\"other\"],}},\n  }},\n}}"
@@ -67,6 +82,9 @@ fn jsonc_clients_preserve_comments_and_other_services() {
         write(&paths.config, &original);
         config::commit(&prepare(id, &paths, &binary, true).unwrap()).unwrap();
         assert!(inspect(id, &paths, &binary, true).unwrap().enabled);
+        if id == AgentId::Cursor {
+            assert!(!paths.permissions.exists());
+        }
         config::commit(&prepare(id, &paths, &binary, false).unwrap()).unwrap();
         let text = fs::read_to_string(&paths.config).unwrap();
         assert!(text.contains("// Keep this model comment"));
@@ -75,6 +93,30 @@ fn jsonc_clients_preserve_comments_and_other_services() {
         assert_eq!(doc["model"], "fixture/model");
         assert_eq!(doc[field]["other"]["command"], json!(["other"]));
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn cursor_repairs_direct_windows_command_and_owns_only_its_exact_wrapper() {
+    let (_root, paths, binary) = fixture(AgentId::Cursor);
+    let mut config = json!({"mcpServers":{"pixels":{"command":binary,"args":[]}}});
+    write(&paths.config, &config.to_string());
+    let state = inspect(AgentId::Cursor, &paths, &binary, true).unwrap();
+    assert!(state.configured && !state.enabled && !state.conflict);
+    config::commit(&prepare(AgentId::Cursor, &paths, &binary, true).unwrap()).unwrap();
+    config = config::json_document(&fs::read_to_string(&paths.config).unwrap()).unwrap();
+    assert_eq!(config["mcpServers"]["pixels"]["args"], json!(["/d", "/c", binary]));
+    assert!(inspect(AgentId::Cursor, &paths, &binary, true).unwrap().enabled);
+    let shell = config["mcpServers"]["pixels"]["command"].as_str().unwrap();
+    assert!(!shell.contains('/'));
+    config["mcpServers"]["pixels"]["command"] = json!(shell.replace('\\', "/"));
+    write(&paths.config, &config.to_string());
+    let state = inspect(AgentId::Cursor, &paths, &binary, true).unwrap();
+    assert!(state.configured && !state.enabled && !state.conflict);
+    config["mcpServers"]["pixels"]["args"][2] = json!("third-party.exe");
+    write(&paths.config, &config.to_string());
+    assert!(inspect(AgentId::Cursor, &paths, &binary, true).unwrap().conflict);
+    assert!(prepare(AgentId::Cursor, &paths, &binary, false).is_err());
 }
 
 #[test]
@@ -243,7 +285,7 @@ fn malformed_and_third_party_entries_never_get_overwritten() {
         );
         let third_party = match id {
             AgentId::Codex => "[mcp_servers.pixels]\ncommand='third-party'\n",
-            AgentId::Kimi | AgentId::Claude => {
+            AgentId::Kimi | AgentId::Claude | AgentId::Cursor => {
                 r#"{"mcpServers":{"pixels":{"command":"third-party"}}}"#
             }
             AgentId::Deepseek => {
@@ -468,6 +510,10 @@ fn custom_roots_are_used_for_every_client() {
     assert_eq!(
         location_in(AgentId::Kimi, home, None).config,
         home.join(".kimi-code/mcp.json")
+    );
+    assert_eq!(
+        location_in(AgentId::Cursor, home, None).config,
+        home.join(".cursor/mcp.json")
     );
 }
 

@@ -9,7 +9,7 @@ import { useAppRefresh } from "./appRefresh";
 const clients = [
   { id: "codex", name: "Codex" }, { id: "kimi", name: "Kimi Code" },
   { id: "claude", name: "Claude Code" }, { id: "deepseek", name: "DeepSeek Harness" },
-  { id: "opencode", name: "OpenCode" },
+  { id: "opencode", name: "OpenCode" }, { id: "cursor", name: "Cursor" },
 ] as const;
 type AgentId = typeof clients[number]["id"];
 type Integration = {

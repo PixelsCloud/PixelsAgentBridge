@@ -93,6 +93,82 @@ fn object(parent: &CstObject, key: &str) -> Result<CstObject, String> {
         .ok_or_else(|| format!("{key} must be an object"))
 }
 
+pub(super) fn inspect_cursor(text: &str) -> Result<(Option<Value>, bool), String> {
+    let doc = data(&root(text)?)?;
+    if doc.get("mcpServers").is_some_and(|servers| !servers.is_object()) {
+        return Err("mcpServers must be an object".into());
+    }
+    let entry = doc.pointer("/mcpServers/pixels").cloned();
+    #[cfg(windows)]
+    if let Some(server) = &entry {
+        if let Some((binary, ready)) = cursor_wrapped_binary(server) {
+            let mut normalized = server.clone();
+            normalized["command"] = json!(binary);
+            normalized["args"] = json!([]);
+            return Ok((Some(normalized), ready));
+        }
+        // Recognize an existing direct Pixels command so the startup sweep
+        // can upgrade it to the Windows launch form.
+        return Ok((entry, false));
+    }
+    Ok((entry, true))
+}
+
+pub(super) fn update_cursor(text: &str, binary: &Path, enabled: bool) -> Result<String, String> {
+    let doc = root(text)?;
+    let top = doc.object_value().ok_or("Configuration must be an object")?;
+    if enabled {
+        let servers = object(&top, "mcpServers")?;
+        #[cfg(windows)]
+        let entry = {
+            let binary = binary.to_str().filter(|path| safe_cursor_binary(path))
+                .ok_or("The Pixels MCP path cannot be passed safely to Cursor on Windows")?;
+            // Cursor splits the command at spaces when argv is empty on Windows.
+            json!({"command":cursor_command_shell()?, "args":["/d", "/c", binary]})
+        };
+        #[cfg(not(windows))]
+        let entry = json!({"command":binary,"args":[]});
+        put(&servers, "pixels", &entry);
+    } else if let Some(prop) = top.object_value("mcpServers").and_then(|servers| servers.get("pixels")) {
+        prop.remove();
+    }
+    Ok(doc.to_string())
+}
+
+#[cfg(windows)]
+fn cursor_command_shell() -> Result<PathBuf, String> {
+    let shell = PathBuf::from(env::var_os("SystemRoot").ok_or("Windows system directory is unknown")?)
+        .join("System32")
+        .join("cmd.exe");
+    if !shell.is_absolute() || !shell.is_file() {
+        return Err("Windows command processor is unavailable".into());
+    }
+    Ok(shell)
+}
+
+#[cfg(windows)]
+fn safe_cursor_binary(path: &str) -> bool {
+    Path::new(path).is_absolute() && !path.contains(['"', '%', '!', '&', '|', '<', '>', '^', '\r', '\n'])
+}
+
+#[cfg(windows)]
+fn cursor_wrapped_binary(entry: &Value) -> Option<(&str, bool)> {
+    let command = Path::new(entry.get("command")?.as_str()?);
+    let shell = cursor_command_shell().ok()?;
+    let [disable_autorun, execute, binary] = entry.get("args")?.as_array()?.as_slice() else {
+        return None;
+    };
+    let binary = binary.as_str()?;
+    if disable_autorun != "/d" || execute != "/c" || !safe_cursor_binary(binary)
+        || !super::same_path(command, &shell)
+    {
+        return None;
+    }
+    // The Windows shell interprets '/' in the launch command as option syntax.
+    let ready = command.to_str()?.eq_ignore_ascii_case(shell.to_str()?);
+    Some((binary, ready))
+}
+
 pub(super) fn inspect(paths: &Location, text: &str) -> Result<(Option<Value>, bool), String> {
     check_opencode_layers(paths)?;
     let doc = root(text)?;

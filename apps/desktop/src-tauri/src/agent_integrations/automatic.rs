@@ -8,16 +8,6 @@ pub(super) fn settings_path() -> Result<PathBuf, String> {
         .map_err(|error| error.to_string())
 }
 
-fn agent_key(id: AgentId) -> &'static str {
-    match id {
-        AgentId::Codex => "codex",
-        AgentId::Kimi => "kimi",
-        AgentId::Claude => "claude",
-        AgentId::Deepseek => "deepseek",
-        AgentId::Opencode => "opencode",
-    }
-}
-
 fn allowed(document: &DocumentMut, id: AgentId) -> Result<bool, String> {
     let enabled = match document.get("auto_connect") {
         None => true,
@@ -28,7 +18,7 @@ fn allowed(document: &DocumentMut, id: AgentId) -> Result<bool, String> {
         Some(item) => match item
             .as_table()
             .ok_or("agents must be a table")?
-            .get(agent_key(id))
+            .get(id.executable())
         {
             None => true,
             Some(item) => item.as_bool().ok_or("agent preferences must be booleans")?,
@@ -49,7 +39,7 @@ pub(super) fn preference_edit(
         if document.get("agents").is_none() {
             document["agents"] = toml_edit::Item::Table(toml_edit::Table::new());
         }
-        document["agents"][agent_key(id)] = value(enabled);
+        document["agents"][id.executable()] = value(enabled);
         Ok(document.to_string())
     })
 }

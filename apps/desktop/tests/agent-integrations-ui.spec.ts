@@ -386,8 +386,8 @@ for (const [language, devices, mcp, settings] of [
     await expect(page.locator(".page-mcp .ant-empty")).toBeVisible();
     await menu.getByRole("menuitem", { name: settings, exact: true }).click();
     await page.locator(".settings-menu").getByRole("menuitem", { name: "AI Agent", exact: true }).click();
-    await expect(page.locator(".settings-agent")).toHaveCount(5);
-    await expect(page.getByTestId("agent-cursor")).toHaveCount(0);
+    await expect(page.locator(".settings-agent")).toHaveCount(6);
+    await expect(page.getByTestId("agent-cursor")).toBeVisible();
     await expect(page.locator(".mcp-reporting-panel")).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => [...(window as any).fixture.listeners.values()].filter((listener: any) => listener.event === "mcp-reporting-changed").length)).toBe(0);
     await menu.getByRole("menuitem", { name: mcp, exact: true }).click();
@@ -406,7 +406,7 @@ for (const language of ["en", "zh-CN",]) for (const theme of ["light", "dark"]) 
   test(`agent rows stay inside a narrow panel in ${language}/${theme}`, async ({ page }) => {
     await page.setViewportSize({ width: 420, height: 700 });
     await page.goto(`${url}?language=${language}&theme=${theme}`);
-    for (const name of ["Codex", "Kimi Code", "Claude Code", "DeepSeek Harness", "OpenCode"]) await expect(page.getByText(name, { exact: true })).toBeVisible();
+    for (const name of ["Codex", "Kimi Code", "Claude Code", "DeepSeek Harness", "OpenCode", "Cursor"]) await expect(page.getByText(name, { exact: true })).toBeVisible();
     await expect(page.getByTestId("agent-kimi").locator("button").first()).toBeEnabled();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const bounds = await page.getByTestId("agent-deepseek").locator("button").first().boundingBox();
@@ -416,12 +416,12 @@ for (const language of ["en", "zh-CN",]) for (const theme of ["light", "dark"]) 
 }
 test("each client enables and disables independently", async ({ page }) => {
   await page.goto(url);
-  const kimi = page.getByTestId("agent-kimi");
-  await kimi.getByRole("button", { name: "Enable", exact: true }).click();
-  await expect(kimi.getByText("Configured", { exact: true })).toBeVisible();
+  const cursor = page.getByTestId("agent-cursor");
+  await cursor.getByRole("button", { name: "Enable", exact: true }).click();
+  await expect(cursor.getByText("Configured", { exact: true })).toBeVisible();
   await expect(page.getByTestId("agent-claude").getByText("Disabled", { exact: true })).toBeVisible();
-  await kimi.getByRole("button", { name: "Disable", exact: true }).click();
-  await expect(kimi.getByText("Disabled", { exact: true })).toBeVisible();
+  await cursor.getByRole("button", { name: "Disable", exact: true }).click();
+  await expect(cursor.getByText("Disabled", { exact: true })).toBeVisible();
 });
 test("a broken client does not block others and refresh recovers it", async ({ page }) => {
   await page.goto(`${url}?error=true`);

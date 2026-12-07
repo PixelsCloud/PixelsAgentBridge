@@ -15,7 +15,7 @@ if (params.has("app")) {
 }
 document.documentElement.dataset.theme = dark ? "dark" : "light";
 const calls: unknown[] = [];
-const states = Object.fromEntries(["codex", "kimi", "claude", "deepseek", "opencode"].map(id => [id, {
+const states = Object.fromEntries(["codex", "kimi", "claude", "deepseek", "opencode", "cursor"].map(id => [id, {
   id, detected: true, mcpAvailable: true, configured: id === "codex", enabled: id === "codex",
   conflict: false, configPath: `/fixture/${id}`, error: null as string | null,
 }]));

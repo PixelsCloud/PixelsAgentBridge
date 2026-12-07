@@ -28,15 +28,17 @@ pub enum AgentId {
     Claude,
     Deepseek,
     Opencode,
+    Cursor,
 }
 
 impl AgentId {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Codex,
         Self::Kimi,
         Self::Claude,
         Self::Deepseek,
         Self::Opencode,
+        Self::Cursor,
     ];
     fn executable(self) -> &'static str {
         match self {
@@ -45,6 +47,7 @@ impl AgentId {
             Self::Claude => "claude",
             Self::Deepseek => "dsh",
             Self::Opencode => "opencode",
+            Self::Cursor => "cursor",
         }
     }
 }
@@ -88,11 +91,12 @@ fn location_in(id: AgentId, home: &Path, custom: Option<PathBuf>) -> Location {
             AgentId::Claude => ".claude",
             AgentId::Deepseek => ".dsh",
             AgentId::Opencode => ".config/opencode",
+            AgentId::Cursor => ".cursor",
         })
     });
     let config = match id {
         AgentId::Codex => root.join("config.toml"),
-        AgentId::Kimi => root.join("mcp.json"),
+        AgentId::Kimi | AgentId::Cursor => root.join("mcp.json"),
         AgentId::Claude if custom.is_none() => home.join(".claude.json"),
         AgentId::Claude => root.join(".claude.json"),
         AgentId::Deepseek => root.join("cordis.patch.yml"),
@@ -117,12 +121,15 @@ fn location(id: AgentId) -> Result<Location, String> {
     if id == AgentId::Opencode {
         return json_clients::opencode_location(&user_home()?);
     }
+    if id == AgentId::Cursor {
+        return Ok(location_in(id, &user_home()?, None));
+    }
     let name = match id {
         AgentId::Codex => "CODEX_HOME",
         AgentId::Kimi => "KIMI_CODE_HOME",
         AgentId::Claude => "CLAUDE_CONFIG_DIR",
         AgentId::Deepseek => "DSH_HOME",
-        AgentId::Opencode => unreachable!(),
+        AgentId::Opencode | AgentId::Cursor => unreachable!(),
     };
     Ok(location_in(
         id,
@@ -187,23 +194,35 @@ fn agent_binary(id: AgentId) -> Option<PathBuf> {
             prefix.join("bin")
         });
     }
-    discovery::find_agent(
+    let launcher = discovery::find_agent(
         id,
         &directories,
         &discovery::npm_caches(user_home().ok().as_deref()),
-    )
+    );
+    if launcher.is_none() && id == AgentId::Cursor {
+        return discovery::cursor_installation(user_home().ok().as_deref());
+    }
+    launcher
 }
 
 fn find_agent_launcher(id: AgentId, directories: &[PathBuf]) -> Option<PathBuf> {
+    let primary = [id.executable()];
+    let names: &[&str] = if id == AgentId::Cursor {
+        &["cursor", "cursor-agent"]
+    } else {
+        &primary
+    };
     for directory in directories {
-        for extension in if cfg!(windows) {
-            &[".exe", ".cmd"][..]
-        } else {
-            &[""][..]
-        } {
-            let path = directory.join(format!("{}{extension}", id.executable()));
-            if path.is_file() {
-                return Some(path);
+        for name in names {
+            for extension in if cfg!(windows) {
+                &[".exe", ".cmd"][..]
+            } else {
+                &[""][..]
+            } {
+                let path = directory.join(format!("{name}{extension}"));
+                if path.is_file() {
+                    return Some(path);
+                }
             }
         }
     }
@@ -287,6 +306,7 @@ fn inspect(
         }
         AgentId::Deepseek => (config::dsh_server(&text)?, true),
         AgentId::Opencode => json_clients::inspect(paths, &text)?,
+        AgentId::Cursor => json_clients::inspect_cursor(&text)?,
     };
     let conflict = entry.as_ref().is_some_and(|e| {
         !pixels_entry(e)
@@ -455,6 +475,9 @@ fn prepare(
             config::set_dsh(text, binary, enabled)
         })?),
         AgentId::Opencode => edits.extend(json_clients::prepare(paths, binary, enabled)?),
+        AgentId::Cursor => edits.push(edit(&paths.config, |text| {
+            json_clients::update_cursor(text, binary, enabled)
+        })?),
     }
     Ok(edits)
 }
