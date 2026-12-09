@@ -28,17 +28,22 @@ try {
     }
     $shell = New-Object -ComObject WScript.Shell
     $shortcutPath = Join-Path $startup 'Pixels Agent Bridge.lnk'
+    New-Item -ItemType Directory -Path $startup -Force | Out-Null
+    $legacy = $shell.CreateShortcut($shortcutPath)
+    $legacy.TargetPath = Join-Path $installOne 'pab-desktop.exe'
+    $legacy.Save()
     Set-PabDesktopStartup -InstallRoot $installOne -StartupDirectory $startup
     Set-PabDesktopStartup -InstallRoot $installOne -StartupDirectory $startup
     $shortcut = $shell.CreateShortcut($shortcutPath)
     if ($shortcut.TargetPath -ine (Join-Path $installOne 'pab-desktop.exe') -or
-        $shortcut.WorkingDirectory -ine $installOne -or $shortcut.Arguments -ne '' -or
+        $shortcut.WorkingDirectory -ine $installOne -or $shortcut.Arguments -ne '--background' -or
         $shortcut.WindowStyle -ne 1 -or @(Get-ChildItem -LiteralPath $startup).Count -ne 1) {
-        throw 'Expected one visible, normal-user desktop startup shortcut with intact spaced paths'
+        throw 'Expected one tray-only startup shortcut with intact spaced paths'
     }
     Set-PabDesktopStartup -InstallRoot $installTwo -StartupDirectory $startup
     $shortcut = $shell.CreateShortcut($shortcutPath)
-    if ($shortcut.TargetPath -ine (Join-Path $installTwo 'pab-desktop.exe')) { throw 'Upgrade did not refresh target' }
+    if ($shortcut.TargetPath -ine (Join-Path $installTwo 'pab-desktop.exe') -or
+        $shortcut.Arguments -ne '--background') { throw 'Upgrade did not refresh the startup shortcut' }
     $missingRejected = $false
     try { Set-PabDesktopStartup -InstallRoot (Join-Path $testRoot 'Missing') -StartupDirectory $startup }
     catch { $missingRejected = $true }
@@ -48,7 +53,7 @@ try {
     Remove-PabDesktopStartup -InstallRoot $installTwo -StartupDirectory $startup
     Remove-PabDesktopStartup -InstallRoot $installTwo -StartupDirectory $startup
     if (Test-Path -LiteralPath $shortcutPath) { throw 'Uninstall left a startup entry' }
-    Write-Output 'PASS: visible GUI shortcut, paths with spaces, repeat install, upgrade target, missing binary rejection, ownership-safe and repeat uninstall.'
+    Write-Output 'PASS: tray-only shortcut, legacy shortcut upgrade, paths with spaces, repeat install, missing binary rejection, ownership-safe and repeat uninstall.'
 } finally {
     $resolvedTestRoot = [IO.Path]::GetFullPath($testRoot)
     if (-not $resolvedTestRoot.StartsWith($workspaceBuild + '\', [StringComparison]::OrdinalIgnoreCase)) {

@@ -85,10 +85,11 @@ retirement, client respawn and file restoration in temporary directories.
 
 ## Windows and Linux
 
-Desktop installations open the main window after graphical sign-in: Windows
-uses an all-users Startup shortcut, macOS uses the Aqua-only
-`com.pixelsagentbridge.desktop` LaunchAgent, and the Linux desktop DEB uses an
-XDG autostart entry without `--background`. These run as the signed-in user.
+Desktop installations start as the signed-in user after graphical sign-in.
+The Windows all-users Startup shortcut passes `--background`; the Pixels tray
+icon opens the main window on demand. macOS and the Linux desktop DEB open the
+main window using the Aqua-only `com.pixelsagentbridge.desktop` LaunchAgent and
+the XDG autostart entry, respectively.
 The macOS agent opens the app once and has no KeepAlive, so explicitly quitting
 does not immediately relaunch it. Existing single-instance handling restores
 an already running window. Upgrades refresh the startup entries; uninstallers
@@ -254,7 +255,7 @@ restart. The machine service keeps its installation-time server configuration.
 
 | 平台 | 默认安装行为 | 入口 |
 |---|---|---|
-| Windows | 系统 Executor 服务自动启动；用户登录后打开 Desktop 窗口 | `packaging/desktop/windows/install.ps1`：Automatic 服务、SYSTEM 监督任务、CommonStartup 快捷方式 |
+| Windows | 系统 Executor 服务自动启动；登录后 Desktop 进入托盘，点击图标打开窗口 | `packaging/desktop/windows/install.ps1`：Automatic 服务、SYSTEM 监督任务、CommonStartup 快捷方式 |
 | macOS | 系统 LaunchDaemon 启动 Executor；Aqua 登录会话打开 Desktop 窗口 | `packaging/desktop/macos/com.pixelsagentbridge.executor.plist`、`com.pixelsagentbridge.desktop.plist` 的 `RunAtLoad = true` |
 | Linux Desktop | systemd 自动启动 Executor；登录图形桌面后打开窗口 | `packaging/desktop/linux-desktop/postinst` 启用服务；系统 XDG autostart 条目默认启用 |
 | Linux 无桌面版 | systemd 自动启动 Executor | `packaging/desktop/unix/install.sh`；不依赖图形登录 |

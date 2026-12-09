@@ -53,7 +53,7 @@ fn session_id() -> io::Result<u32> {
 }
 
 impl GuiInstance {
-    pub fn acquire(root: &Path) -> io::Result<Option<Self>> {
+    pub fn acquire(root: &Path, show_existing: bool) -> io::Result<Option<Self>> {
         std::fs::create_dir_all(root)?;
         let session = session_id()?;
         let lock = OpenOptions::new().read(true).write(true).create(true)
@@ -65,6 +65,7 @@ impl GuiInstance {
                 if event.is_null() { return Err(io::Error::last_os_error()); }
                 Ok(Some(Self { _lock: lock, event: Arc::new(EventHandle(event as isize)) }))
             }
+            Err(TryLockError::WouldBlock) if !show_existing => Ok(None),
             Err(TryLockError::WouldBlock) => {
                 // The owner can hold the lock for a moment before it creates the event.
                 for _ in 0..40 {
@@ -98,16 +99,19 @@ impl GuiInstance {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows_sys::Win32::Foundation::WAIT_TIMEOUT;
 
     #[test]
     fn repeated_launch_signals_owner_and_recovers_after_exit() {
         let root = tempfile::tempdir().unwrap();
-        let owner = GuiInstance::acquire(root.path()).unwrap().unwrap();
+        let owner = GuiInstance::acquire(root.path(), false).unwrap().unwrap();
+        assert!(GuiInstance::acquire(root.path(), false).unwrap().is_none());
+        assert_eq!(unsafe { WaitForSingleObject(owner.event.raw(), 0) }, WAIT_TIMEOUT);
         for _ in 0..3 {
-            assert!(GuiInstance::acquire(root.path()).unwrap().is_none());
+            assert!(GuiInstance::acquire(root.path(), true).unwrap().is_none());
             assert_eq!(unsafe { WaitForSingleObject(owner.event.raw(), 1000) }, WAIT_OBJECT_0);
         }
         drop(owner);
-        assert!(GuiInstance::acquire(root.path()).unwrap().is_some());
+        assert!(GuiInstance::acquire(root.path(), true).unwrap().is_some());
     }
 }

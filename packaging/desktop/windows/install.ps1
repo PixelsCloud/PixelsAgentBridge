@@ -32,13 +32,13 @@ function Set-PabDesktopStartup {
     }
     if (-not $StartupDirectory) { throw 'Windows common Startup directory is unavailable' }
     New-Item -ItemType Directory -Path $StartupDirectory -Force | Out-Null
-    # Explorer runs this as the signed-in user. No elevation or hidden/helper
-    # arguments: the normal GUI shows its window and restores an existing one.
+    # Explorer runs the full desktop app as the signed-in user. The app keeps
+    # its main window hidden until the user opens it from the tray.
     $shortcutPath = Join-Path $StartupDirectory 'Pixels Agent Bridge.lnk'
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($shortcutPath)
     $shortcut.TargetPath = $desktop
-    $shortcut.Arguments = ''
+    $shortcut.Arguments = '--background'
     $shortcut.WorkingDirectory = $installFull
     $shortcut.IconLocation = "$desktop,0"
     $shortcut.Description = 'Pixels Agent Bridge'

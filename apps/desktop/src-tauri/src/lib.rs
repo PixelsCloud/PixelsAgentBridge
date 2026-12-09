@@ -352,8 +352,10 @@ pub fn run() {
         return;
     }
     let paths = DataPaths::for_scope(DataScope::User).expect("could not find user data directory");
+    #[cfg(any(windows, target_os = "linux"))]
+    let background = std::env::args_os().skip(1).any(|arg| arg == "--background");
     #[cfg(windows)]
-    let gui_instance = match windows_gui::GuiInstance::acquire(paths.root()) {
+    let gui_instance = match windows_gui::GuiInstance::acquire(paths.root(), !background) {
         Ok(Some(instance)) => instance,
         Ok(None) => return,
         Err(error) => {
@@ -388,10 +390,10 @@ pub fn run() {
         tracing::debug!(installed, "checked GTK button accessibility compatibility");
     }
     let context = tauri::generate_context!();
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     let context = {
         let mut context = context;
-        if std::env::args_os().any(|a| a == "--background") {
+        if background {
             for window in &mut context.config_mut().app.windows { window.visible = false; }
         }
         context
@@ -406,7 +408,17 @@ pub fn run() {
         }
         context
     };
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = if background {
+        // A restart requested from Settings is a new, interactive launch.
+        let mut env = tauri::Env::default();
+        env.args_os.retain(|arg| arg != "--background");
+        builder.manage(env)
+    } else {
+        builder
+    };
+    builder
         .manage(LocalStatus::default())
         .manage(confirmation::ConfirmationState::default())
         .manage(mcp_reporting::McpReportingState::default())
