@@ -41,7 +41,7 @@ function Set-PabDesktopStartup {
     $shortcut.Arguments = '--background'
     $shortcut.WorkingDirectory = $installFull
     $shortcut.IconLocation = "$desktop,0"
-    $shortcut.Description = 'Pixels Agent Bridge'
+    $shortcut.Description = 'Agent Bridge'
     $shortcut.WindowStyle = 1
     $shortcut.Save()
 }

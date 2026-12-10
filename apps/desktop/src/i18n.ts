@@ -1,3 +1,5 @@
+import { APP_NAME } from "./product";
+
 export type Language = "zh-CN" | "en";
 
 export const messages = {
@@ -111,7 +113,7 @@ export const messages = {
     languageHint: "界面语言会立即切换，并在下次启动时保留。",
     settingsConnection: "网络连接",
     settingsAbout: "关于",
-    settingsAboutIntro: "Pixels Agent Bridge 通过 MCP 将 AI Agent 与你的计算机连接起来。用自然语言让 Agent 跨设备执行命令、管理文件、查询系统信息和操作桌面应用。",
+    settingsAboutIntro: `${APP_NAME} 通过 MCP 将 AI Agent 与你的计算机连接起来。用自然语言让 Agent 跨设备执行命令、管理文件、查询系统信息和操作桌面应用。`,
     settingsServerTitle: "操作端服务器",
     settingsServerHint: "两项留空使用默认服务；使用自建服务时，请同时填写控制服务地址和 Relay 地址。",
     settingsServerPlaceholder: "留空使用默认服务",
@@ -537,7 +539,7 @@ export const messages = {
     languageHint: "The interface changes immediately and remembers your choice.",
     settingsConnection: "Network connection",
     settingsAbout: "About",
-    settingsAboutIntro: "Pixels Agent Bridge connects AI agents to your computers through MCP. Use natural language to have an agent run commands across devices, manage files, inspect system information, and operate desktop apps.",
+    settingsAboutIntro: `${APP_NAME} connects AI agents to your computers through MCP. Use natural language to have an agent run commands across devices, manage files, inspect system information, and operate desktop apps.`,
     settingsServerTitle: "Operator server",
     settingsServerHint: "Leave both fields empty to use the default service, or fill in both URLs to use your own service.",
     settingsServerPlaceholder: "Leave empty to use the default service",

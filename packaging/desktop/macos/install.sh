@@ -169,5 +169,5 @@ if login_domain=$(pab_loginwindow_domain); then
     fi
 fi
 committed=1
-printf '%s\n' 'Installed Pixels Agent Bridge. The desktop window opens at sign-in; grant Screen Recording and Accessibility in Settings.'
+printf '%s\n' 'Installed Agent Bridge. The desktop window opens at sign-in; grant Screen Recording and Accessibility in Settings.'
 printf '%s\n' "MCP command: $install_dir/run-mcp.sh"

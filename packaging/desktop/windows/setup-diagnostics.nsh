@@ -21,8 +21,8 @@ LangString SetupLockFailed ${LANG_SIMPCHINESE} "无法初始化安装锁，安�
 LangString SetupLockFailed ${LANG_ENGLISH} "Could not initialize the setup lock. Setup did not continue. Windows error:"
 LangString SetupLogLocation ${LANG_SIMPCHINESE} "诊断日志："
 LangString SetupLogLocation ${LANG_ENGLISH} "Diagnostic log:"
-LangString SetupForcePrompt ${LANG_SIMPCHINESE} "另一个 Pixels 安装或卸载程序仍在运行。是否结束旧安装进程并强制升级？设备身份、密码和配置将保留。"
-LangString SetupForcePrompt ${LANG_ENGLISH} "Another Pixels setup or uninstaller is running. End the previous setup processes and force the upgrade? Device identity, passwords and configuration will be retained."
+LangString SetupForcePrompt ${LANG_SIMPCHINESE} "另一个 Agent Bridge 安装或卸载程序仍在运行。是否结束旧安装进程并强制升级？设备身份、密码和配置将保留。"
+LangString SetupForcePrompt ${LANG_ENGLISH} "Another Agent Bridge setup or uninstaller is running. End the previous setup processes and force the upgrade? Device identity, passwords and configuration will be retained."
 
 !macro PabTrySetupRecovery Prefix RetryLabel Suffix
     !if "${Prefix}" == ""
@@ -67,7 +67,7 @@ Function ${Prefix}PabSetupLog
     IfErrors done
     FileSeek $7 0 END $0
     ${If} $0 = 0
-        FileWriteUTF16LE /BOM $7 "Pixels Agent Bridge setup diagnostics$\r$\n"
+        FileWriteUTF16LE /BOM $7 "Agent Bridge setup diagnostics$\r$\n"
     ${EndIf}
     ${GetTime} "" "LS" $0 $1 $2 $3 $4 $5 $6
     FileWriteUTF16LE $7 "$2-$1-$0T$4:$5:$6Z [nsis] phase=$SetupPhase $SetupMessage$\r$\n"

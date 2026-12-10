@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 const url = "http://127.0.0.1:1429/tests/macos-permissions.html";
-const app = (page: any) => page.getByRole("region", { name: "Pixels Agent Bridge", exact: true });
+const app = (page: any) => page.getByRole("region", { name: "Agent Bridge", exact: true });
 const service = (page: any) => page.getByRole("region", { name: "pab-executor", exact: true });
 async function openAddGuide(region: any, page: any) {
   await region.getByRole("button", { name: /More options/ }).click();
@@ -43,7 +43,7 @@ test("disk requests open settings only; Finder opens only after an explicit reve
       { command: "open_macos_permission_settings", args: { permission: "full_disk" } },
     ]);
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page.getByRole("status")).toContainText(`enable: ${target === "desktop" ? "Pixels Agent Bridge" : "pab-executor"}`);
+    await expect(page.getByRole("status")).toContainText(`enable: ${target === "desktop" ? "Agent Bridge" : "pab-executor"}`);
     await expect(region.getByRole("group", { name: "File access", exact: true }).getByRole("button")).toBeEnabled();
     await openAddGuide(region, page);
     const dialog = page.getByRole("dialog");

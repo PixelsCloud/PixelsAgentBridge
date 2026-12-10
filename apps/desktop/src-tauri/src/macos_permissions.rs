@@ -313,7 +313,7 @@ pub async fn restart_macos_permission_processes(app: tauri::AppHandle) -> Result
             .map_err(|e| e.to_string())?;
         if !result.status.success() {
             return Err(
-                "Could not restart the desktop helper; check that Pixels Agent Bridge is installed"
+                "Could not restart the desktop helper; check that Agent Bridge is installed"
                     .into(),
             );
         }

@@ -189,7 +189,7 @@ async fn callback(
         return StatusCode::GONE.into_response();
     };
     let _ = sender.send(outcome);
-    ([(header::CACHE_CONTROL,"no-store"),(header::REFERRER_POLICY,"no-referrer"),(header::CONTENT_SECURITY_POLICY,"default-src 'none'; frame-ancestors 'none'")],Html("<!doctype html><meta charset=utf-8><title>Pixels Agent Bridge</title><p>请返回 Pixels Agent Bridge 查看登录结果。You can return to Pixels Agent Bridge.</p>")).into_response()
+    ([(header::CACHE_CONTROL,"no-store"),(header::REFERRER_POLICY,"no-referrer"),(header::CONTENT_SECURITY_POLICY,"default-src 'none'; frame-ancestors 'none'")],Html("<!doctype html><meta charset=utf-8><title>Agent Bridge</title><p>请返回 Agent Bridge 查看登录结果。You can return to Agent Bridge.</p>")).into_response()
 }
 // Dropping the command on cancellation/timeout also stops its HTTP listener.
 struct ListenerTask(tokio::task::JoinHandle<()>);

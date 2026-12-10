@@ -231,6 +231,8 @@ def force_upgrade(stage, executable, mutex, log_root):
         extra = f"System::Call 'kernel32::CreateMutexW(p0,i0,w\"{mutex}-v2\")p.r1'" if mode == 'coordinator' else ''
         output = stage / 'old-writer.exe' if mode == 'uninstaller' else old
         install_section = f' WriteUninstaller "{old}"\nSectionEnd\nSection "Uninstall"' if mode == 'uninstaller' else ''
+        product = 'Agent Bridge' if mode == 'coordinator' else 'Pixels Agent Bridge'
+        internal_name = 'VIAddVersionKey /LANG=1033 "InternalName" "PixelsAgentBridgeSetup"' if mode == 'coordinator' else ''
         source = stage / 'old-setup.nsi'
         source.write_text(f'''Unicode true
 Name "Pixels disposable previous setup"
@@ -238,8 +240,9 @@ OutFile "{output}"
 RequestExecutionLevel user
 LoadLanguageFile "${{NSISDIR}}\\Contrib\\Language files\\English.nlf"
 VIProductVersion "0.0.0.0"
-VIAddVersionKey /LANG=1033 "ProductName" "Pixels Agent Bridge"
-VIAddVersionKey /LANG=1033 "FileDescription" "Pixels Agent Bridge test Installer"
+VIAddVersionKey /LANG=1033 "ProductName" "{product}"
+VIAddVersionKey /LANG=1033 "FileDescription" "{product} test Installer"
+{internal_name}
 VIAddVersionKey /LANG=1033 "FileVersion" "0.0.0"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Pixels disposable test fixture"
 Section
@@ -304,12 +307,19 @@ def compile_production_script(stage):
         (payload / name).write_bytes(b'compile-only fixture; never execute this installer')
     for variant, control, relay in [('custom', 'wss://invalid.example/control', 'https://invalid.example'),
                                     ('empty', '', '')]:
+        installer = stage / f'production-compile-only-{variant}.exe'
         result = run([COMPILER, '/V2', '/INPUTCHARSET', 'UTF8', f'/DPAYLOAD_DIR={payload}',
-            f'/DOUTPUT_FILE={stage / ("production-compile-only-" + variant + ".exe")}',
+            f'/DOUTPUT_FILE={installer}',
             '/DCONTROL_URL=' + control, '/DRELAY_URL=' + relay,
             f'/DAPP_ICON={ROOT / "apps/desktop/src-tauri/icons/icon.ico"}',
             '/DBUILD_PROFILE=test', '/DAPP_VERSION=0.0.0', WINDOWS / 'setup.nsi'])
         assert result.returncode == 0, result.stdout + result.stderr
+        metadata = run([POWERSHELL, '-NoProfile', '-NonInteractive', '-Command',
+            f"[Diagnostics.FileVersionInfo]::GetVersionInfo('{installer}') | "
+            'Select-Object ProductName,FileDescription,InternalName | ConvertTo-Json -Compress'])
+        assert metadata.returncode == 0, metadata.stderr
+        assert json.loads(metadata.stdout) == {'ProductName': 'Agent Bridge',
+            'FileDescription': 'Agent Bridge test Installer', 'InternalName': 'PixelsAgentBridgeSetup'}
 
 
 def main():

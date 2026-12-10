@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Pixels Agent Bridge",
+  "productName": "Agent Bridge",
   "version": "1.2.49",
   "identifier": "vip.rgaa.pab.desktop",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Pixels Agent Bridge",
+        "title": "Agent Bridge",
         "width": 1000,
         "height": 640,
         "minWidth": 1000,

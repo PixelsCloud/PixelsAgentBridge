@@ -187,7 +187,7 @@ def main():
                         "--package", str(component), str(distribution)], check=True)
         tree = ET.parse(distribution)
         root = tree.getroot()
-        ET.SubElement(root, "title").text = "Pixels Agent Bridge"
+        ET.SubElement(root, "title").text = "Agent Bridge"
         options = root.find("options")
         if options is None:
             options = ET.SubElement(root, "options")
@@ -197,8 +197,8 @@ def main():
         resources = stage / "resources"
         resources.mkdir()
         (resources / "Welcome.html").write_text(
-            "<html><meta charset='utf-8'><body><h2>Pixels Agent Bridge</h2>"
-            f"<p>{arch} · macOS 12+</p><p>升级将覆盖原来的 Pixels Agent Bridge，自动关闭旧版主程序、MCP 和后台服务。"
+            "<html><meta charset='utf-8'><body><h2>Agent Bridge</h2>"
+            f"<p>{arch} · macOS 12+</p><p>升级将覆盖原来的应用，自动关闭旧版主程序、MCP 和后台服务。"
             "进行中的远程连接和任务会中断，请先完成工作。Codex 等客户端本身不会被关闭；升级后可能需要重新连接 Pixels MCP。"
             "安装器将安装应用、机器后台服务和当前登录用户的桌面辅助进程；需要管理员密码。</p>"
             "<p>Upgrades replace the existing app and automatically stop old PAB processes. "
@@ -210,7 +210,7 @@ def main():
             "文件替换失败时会尝试恢复原程序，并显示具体错误。升级前请备份重要数据。</p></body></html>")
         (resources / "Conclusion.html").write_text(
             "<html><meta charset='utf-8'><body><h2>安装完成 / Installed</h2>"
-            "<p>从 Applications 打开 Pixels Agent Bridge，在设置中授予屏幕录制和辅助功能权限。"
+            "<p>从 Applications 打开 Agent Bridge，在设置中授予屏幕录制和辅助功能权限。"
             "授权后重新登录以重启后台辅助进程。</p>"
             "<p>Open the app from Applications. Grant Screen Recording and Accessibility in System Settings; "
             "log out and back in after changing capture permission.</p>"

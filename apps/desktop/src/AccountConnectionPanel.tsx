@@ -8,6 +8,7 @@ import type { ScopeStatus } from "./operatorTypes";
 import { DeviceAccountPanel } from "./DeviceAccountPanel";
 import { AccountCatalogPanel } from "./AccountCatalogPanel";
 import { GithubAccount } from "./GithubAccount";
+import { SHOW_EXTERNAL_PROJECT_LINKS } from "./product";
 
 export function AccountConnectionPanel({ language, activeScope, onSignOut }: {
   language: Language;
@@ -45,7 +46,7 @@ export function AccountConnectionPanel({ language, activeScope, onSignOut }: {
     <section className="surface home-account account-page">
       <header className="account-page-heading">
         <h2>{t.nav.me}</h2>
-        <Button type="primary" icon={<ExternalLink size={15} />} loading={openingConsole} onClick={() => void openConsole()}>{t.accountOpenConsole}</Button>
+        {SHOW_EXTERNAL_PROJECT_LINKS && <Button type="primary" icon={<ExternalLink size={15} />} loading={openingConsole} onClick={() => void openConsole()}>{t.accountOpenConsole}</Button>}
       </header>
       <div className="account-profile-card">
         <div className="account-profile-heading">

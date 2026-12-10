@@ -1,4 +1,4 @@
-Pixels Agent Bridge - Windows Debug test package
+Agent Bridge - Windows installation
 
 1. Extract the entire ZIP to a local folder. Keep all files together.
 2. Open PowerShell as Administrator in the extracted folder.
@@ -20,7 +20,7 @@ Pixels Agent Bridge - Windows Debug test package
    The NSIS setup.exe opens this window automatically after installation.
    Both NSIS and ZIP installation start the desktop app in the notification
    area for every Windows user at sign-in. The background service starts before
-   sign-in. Click the Pixels tray icon to show the main window.
+   sign-in. Click the Agent Bridge tray icon to show the main window.
    Reinstalling or upgrading refreshes the same startup shortcut. Uninstallation
    removes it. Starting the app again restores the existing window in that session.
    The command above is for manual ZIP installation or reopening the app.

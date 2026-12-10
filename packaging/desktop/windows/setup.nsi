@@ -37,7 +37,9 @@ Unicode true
     !error "APP_VERSION is required"
 !endif
 
-Name "Pixels Agent Bridge"
+!define APP_DISPLAY_NAME "Agent Bridge"
+
+Name "${APP_DISPLAY_NAME}"
 OutFile "${OUTPUT_FILE}"
 InstallDir "$PROGRAMFILES64\PixelsAgentBridge"
 InstallDirRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PixelsAgentBridge" "InstallLocation"
@@ -49,11 +51,12 @@ SetCompressorDictSize 64
 Icon "${APP_ICON}"
 UninstallIcon "${APP_ICON}"
 VIProductVersion "${APP_VERSION}.0"
-VIAddVersionKey /LANG=1033 "ProductName" "Pixels Agent Bridge"
+VIAddVersionKey /LANG=1033 "ProductName" "${APP_DISPLAY_NAME}"
 VIAddVersionKey /LANG=1033 "ProductVersion" "${APP_VERSION}"
 VIAddVersionKey /LANG=1033 "CompanyName" "Pixels"
 VIAddVersionKey /LANG=1033 "FileVersion" "${APP_VERSION}"
-VIAddVersionKey /LANG=1033 "FileDescription" "Pixels Agent Bridge ${BUILD_PROFILE} Installer"
+VIAddVersionKey /LANG=1033 "FileDescription" "${APP_DISPLAY_NAME} ${BUILD_PROFILE} Installer"
+VIAddVersionKey /LANG=1033 "InternalName" "PixelsAgentBridgeSetup"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Copyright (C) 2026 Pixels"
 
 !define MUI_ABORTWARNING
@@ -70,8 +73,8 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "Copyright (C) 2026 Pixels"
 
 LangString InstallFailed ${LANG_SIMPCHINESE} "安装服务失败。请查看上方安装日志。退出代码："
 LangString InstallFailed ${LANG_ENGLISH} "Service installation failed. Check the installation log above. Exit code:"
-LangString SetupAlreadyRunning ${LANG_SIMPCHINESE} "另一个 Pixels Agent Bridge 安装或卸载程序仍在运行。请先完成或关闭它，然后重试。"
-LangString SetupAlreadyRunning ${LANG_ENGLISH} "Another Pixels Agent Bridge setup or uninstaller is running. Close it before retrying."
+LangString SetupAlreadyRunning ${LANG_SIMPCHINESE} "另一个 ${APP_DISPLAY_NAME} 安装或卸载程序仍在运行。请先完成或关闭它，然后重试。"
+LangString SetupAlreadyRunning ${LANG_ENGLISH} "Another ${APP_DISPLAY_NAME} setup or uninstaller is running. Close it before retrying."
 LangString UninstallFailed ${LANG_SIMPCHINESE} "卸载服务失败。请查看上方卸载日志。退出代码："
 LangString UninstallFailed ${LANG_ENGLISH} "Service removal failed. Check the uninstallation log above. Exit code:"
 
@@ -182,11 +185,14 @@ Section "Install"
     SetOutPath "$INSTDIR"
     File "${PAYLOAD_DIR}\INSTALL-WINDOWS.txt"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
-    CreateDirectory "$SMPROGRAMS\Pixels Agent Bridge"
-    CreateShortCut "$SMPROGRAMS\Pixels Agent Bridge\Pixels Agent Bridge.lnk" "$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\run-app.ps1"' "$INSTDIR\pab-desktop.exe"
-    CreateShortCut "$SMPROGRAMS\Pixels Agent Bridge\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
+    CreateDirectory "$SMPROGRAMS\${APP_DISPLAY_NAME}"
+    CreateShortCut "$SMPROGRAMS\${APP_DISPLAY_NAME}\${APP_DISPLAY_NAME}.lnk" "$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\run-app.ps1"' "$INSTDIR\pab-desktop.exe"
+    CreateShortCut "$SMPROGRAMS\${APP_DISPLAY_NAME}\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
+    Delete "$SMPROGRAMS\Pixels Agent Bridge\Pixels Agent Bridge.lnk"
+    Delete "$SMPROGRAMS\Pixels Agent Bridge\Uninstall.lnk"
+    RMDir "$SMPROGRAMS\Pixels Agent Bridge"
 
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PixelsAgentBridge" "DisplayName" "Pixels Agent Bridge"
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PixelsAgentBridge" "DisplayName" "${APP_DISPLAY_NAME}"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PixelsAgentBridge" "DisplayVersion" "${APP_VERSION} ${BUILD_PROFILE}"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PixelsAgentBridge" "Publisher" "Pixels"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PixelsAgentBridge" "InstallLocation" "$INSTDIR"
@@ -196,12 +202,12 @@ Section "Install"
     WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PixelsAgentBridge" "NoRepair" 1
 
     StrCpy $SetupPhase "launch_desktop"
-    nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\launch-app.ps1" -ShortcutPath "$SMPROGRAMS\Pixels Agent Bridge\Pixels Agent Bridge.lnk"'
+    nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\launch-app.ps1" -ShortcutPath "$SMPROGRAMS\${APP_DISPLAY_NAME}\${APP_DISPLAY_NAME}.lnk"'
     Pop $0
     StrCpy $SetupMessage "desktop_launch_exit=$0"
     Call PabSetupLog
     ${If} $0 != 0
-        DetailPrint "Could not launch the desktop window automatically. Open Pixels Agent Bridge from the Start menu."
+        DetailPrint "Could not launch the desktop window automatically. Open ${APP_DISPLAY_NAME} from the Start menu."
     ${EndIf}
 SectionEnd
 
@@ -229,8 +235,8 @@ Section "Uninstall"
     Delete "$INSTDIR\launch-app.ps1"
     Delete "$INSTDIR\Uninstall.exe"
     RMDir "$INSTDIR"
-    Delete "$SMPROGRAMS\Pixels Agent Bridge\Pixels Agent Bridge.lnk"
-    Delete "$SMPROGRAMS\Pixels Agent Bridge\Uninstall.lnk"
-    RMDir "$SMPROGRAMS\Pixels Agent Bridge"
+    Delete "$SMPROGRAMS\${APP_DISPLAY_NAME}\${APP_DISPLAY_NAME}.lnk"
+    Delete "$SMPROGRAMS\${APP_DISPLAY_NAME}\Uninstall.lnk"
+    RMDir "$SMPROGRAMS\${APP_DISPLAY_NAME}"
     DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PixelsAgentBridge"
 SectionEnd

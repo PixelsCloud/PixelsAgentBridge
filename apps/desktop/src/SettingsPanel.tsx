@@ -11,6 +11,7 @@ import { AgentIntegrationsPanel } from "./AgentIntegrationsPanel";
 import { UpdatePanel } from "./UpdatePanel";
 import { ServerAddressField } from "./ServerAddressField";
 import { ProjectRepositoryButton } from "./ProjectRepositoryButton";
+import { APP_NAME, SHOW_EXTERNAL_PROJECT_LINKS } from "./product";
 
 type ServerSettings = {
   controlUrl: string;
@@ -128,9 +129,9 @@ export function SettingsPanel({ language, onLanguageChange, section, onSectionCh
       {section === "about" && <div className="settings-about">
         <div className="surface-kicker"><Info size={15} /> {t.settingsAbout}</div>
         <div className="settings-about-product">
-          <h2>Pixels Agent Bridge</h2>
+          <h2>{APP_NAME}</h2>
           <span className="settings-about-version">V{__PAB_RELEASE_VERSION__}</span>
-          <ProjectRepositoryButton language={language} />
+          {SHOW_EXTERNAL_PROJECT_LINKS && <ProjectRepositoryButton language={language} />}
         </div>
         <p className="settings-about-intro">{t.settingsAboutIntro}</p>
         <UpdatePanel language={language} />

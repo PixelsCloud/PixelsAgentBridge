@@ -27,5 +27,5 @@ fi
 for user in "${!users[@]}"; do "$install_dir/grant-desktop-user.sh" "$user"; done
 command -v update-desktop-database >/dev/null && update-desktop-database /usr/share/applications || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
-printf '%s\n' 'Pixels Agent Bridge is installed. Open it from the application menu.'
+printf '%s\n' 'Agent Bridge is installed. Open it from the application menu.'
 printf '%s\n' 'For another desktop account: sudo /opt/pixels-agent-bridge/grant-desktop-user.sh USER'

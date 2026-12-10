@@ -1,10 +1,12 @@
 {
+  "productName": "Pixels Agent Bridge",
   "bundle": {
     "active": true,
     "targets": ["app"],
     "macOS": {
       "signingIdentity": "-",
-      "minimumSystemVersion": "12.0"
+      "minimumSystemVersion": "12.0",
+      "infoPlist": "branding.macos.plist"
     }
   }
 }

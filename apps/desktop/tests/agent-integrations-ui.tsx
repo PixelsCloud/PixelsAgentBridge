@@ -35,7 +35,6 @@ const fixture = (window as any).fixture = { calls, states, release: null as null
   mcpRevision: 1, mcpError: false,
   historyTasks: [] as unknown[],
   loginError: params.has("loginError"), logoutError: params.has("logoutError"), scopeError: params.has("scopeError"),
-  consoleError: params.has("consoleError"), consoleOpens: 0,
   listeners, emit: (event: string, payload: unknown) => {
     for (const [id, listener] of listeners) if (listener.event === event) callbacks.get(listener.handler)?.({ id, event, payload });
   } };
@@ -64,7 +63,7 @@ const fixture = (window as any).fixture = { calls, states, release: null as null
     return account;
   }
   if (command === "operator_use_guest_scope") { if (fixture.logoutError) throw Error("Sign out failed"); activeScope = null; return; }
-  if (command === "open_account_console") { if (fixture.consoleError) throw Error("No browser available"); fixture.consoleOpens++; return; }
+  if (command === "open_account_console") return;
   if (command === "device_account_status") return { account_revision: 1, pending: false, device: { status: "associated", revision: 1 } };
   if (command === "account_catalog_status") return { account_revision: 1, pending: 0, syncing: false, local_import_count: 0, conflicts: [] };
   if (command === "github_status") return { enabled: true, login: null, password_enabled: true };

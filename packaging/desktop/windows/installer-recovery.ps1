@@ -28,8 +28,9 @@ try {
         if ($PreviousSetupPath -and $entry.ExecutablePath -ine $PreviousSetupPath) { continue }
         try {
             $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($entry.ExecutablePath)
-            if ($version.ProductName -eq 'Pixels Agent Bridge' -and
-                $version.FileDescription -match '\bInstaller$') {
+            $knownSetup = $version.ProductName -eq 'Pixels Agent Bridge' -or
+                ($version.ProductName -eq 'Agent Bridge' -and $version.InternalName -eq 'PixelsAgentBridgeSetup')
+            if ($knownSetup -and $version.FileDescription -match '\bInstaller$') {
                 $owners[[int]$entry.ProcessId] = $entry
             }
         } catch { }

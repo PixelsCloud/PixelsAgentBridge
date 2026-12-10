@@ -61,7 +61,7 @@ pub fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .clone();
     let tray = TrayIconBuilder::with_id("pixels-desktop")
         .icon(icon)
-        .tooltip("Pixels Agent Bridge")
+        .tooltip("Agent Bridge")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {

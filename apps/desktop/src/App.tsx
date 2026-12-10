@@ -12,6 +12,7 @@ import { initialLanguage, messages, type Language } from "./i18n";
 import { OperatorPanel } from "./OperatorPanel";
 import { SettingsPanel, type SettingsSection } from "./SettingsPanel";
 import { ProjectRepositoryButton } from "./ProjectRepositoryButton";
+import { APP_NAME, SHOW_EXTERNAL_PROJECT_LINKS } from "./product";
 import { UpdateNotice } from "./UpdateNotice";
 import { BrowserHandoffNotice } from "./BrowserHandoffNotice";
 import { DesktopAssistanceNotice } from "./DesktopAssistanceNotice";
@@ -270,10 +271,10 @@ function App() {
       >
         <div className="titlebar-identity">
           <img className="brand-mark" src={brand} alt="" />
-          <span>Pixels Agent Bridge (V{__PAB_RELEASE_VERSION__})</span>
+          <span>{APP_NAME} (V{__PAB_RELEASE_VERSION__})</span>
         </div>
         <div className="window-controls">
-          <ProjectRepositoryButton language={language} titlebar />
+          {SHOW_EXTERNAL_PROJECT_LINKS && <ProjectRepositoryButton language={language} titlebar />}
           <button type="button" className={`titlebar-refresh${refreshing ? " is-refreshing" : ""}`}
             aria-label={t.refreshAll} title={refreshing ? t.refreshAllBusy : t.refreshAll}
             aria-busy={refreshing} disabled={refreshing || accountLoading} onClick={() => void refreshAll()}>

@@ -6,9 +6,9 @@ for (const [language, theme, label, themeLabel] of [
 ]) test(`global refresh sits before theme control (${language}, ${theme})`, async ({ page }, testInfo) => {
   await page.goto(`http://127.0.0.1:1429/tests/agent-integrations-ui.html?app&signedIn&language=${language}&theme=${theme}`);
   const controls = page.locator(".window-controls button");
-  await expect(controls.nth(1)).toHaveAccessibleName(label);
-  await expect(controls.nth(2)).toHaveAccessibleName(themeLabel);
-  await expect(controls.nth(1)).toBeEnabled();
+  await expect(controls.nth(0)).toHaveAccessibleName(label);
+  await expect(controls.nth(1)).toHaveAccessibleName(themeLabel);
+  await expect(controls.nth(0)).toBeEnabled();
   await page.locator(".titlebar").screenshot({ path: testInfo.outputPath(`global-refresh-${language}-${theme}.png`) });
 });
 
@@ -181,7 +181,7 @@ test("a stale global account refresh cannot overwrite a subsequent successful lo
   await expect(page.locator(".page-me")).toBeVisible();
 });
 
-for (const language of ['zh-CN','en']) for (const theme of ['light','dark']) test(`account page has clear sections and a native console action (${language}, ${theme})`,async({page},testInfo)=>{
+for (const language of ['zh-CN','en']) for (const theme of ['light','dark']) test(`account page has clear sections with the web console hidden (${language}, ${theme})`,async({page},testInfo)=>{
   await page.setViewportSize({width:1000,height:640});
   await page.goto(`http://127.0.0.1:1429/tests/agent-integrations-ui.html?app=true&signedIn&longName=true&longId&language=${language}&theme=${theme}`);
   await page.locator('.sidebar-account').click();
@@ -190,13 +190,9 @@ for (const language of ['zh-CN','en']) for (const theme of ['light','dark']) tes
   await expect(account.locator('.account-profile-id')).toContainText('7dd29e34-8a55-415f-831c-1502271dcaf1');
   await expect(account.locator('.account-section')).toHaveCount(2);
   const open=account.getByRole('button',{name:language==='en'?'Open console':'打开后台',exact:true});
-  await expect(open).toBeInViewport();
+  await expect(open).toHaveCount(0);
   await expect(account.getByRole('button',{name:language==='en'?'Sign out':'退出账号',exact:true})).toBeInViewport();
   expect(await account.evaluate(node=>node.scrollWidth-node.clientWidth)).toBeLessThanOrEqual(1);
-  await open.click();
-  await expect.poll(()=>page.evaluate(()=>(window as any).fixture.consoleOpens)).toBe(1);
-  const call=await page.evaluate(()=>(window as any).fixture.calls.find((c:any)=>c.command==='open_account_console'));
-  expect(call.args??{}).toEqual({});
   await account.screenshot({path:testInfo.outputPath(`account-${language}-${theme}.png`)});
 });
 
@@ -213,15 +209,17 @@ for (const theme of ['light','dark']) test(`account page stacks narrow sections 
   await page.screenshot({path:testInfo.outputPath(`account-narrow-${theme}.png`)});
 });
 
-test('console launch failure is readable and can retry without signing out',async({page})=>{
-  await page.goto('http://127.0.0.1:1429/tests/agent-integrations-ui.html?app=true&signedIn&consoleError&language=zh-CN');
-  await page.locator('.sidebar-account').click();const account=page.locator('.account-page');
-  await account.getByRole('button',{name:'打开后台',exact:true}).click();
-  await expect(account.getByRole('alert')).toContainText('无法打开后台');
-  await page.evaluate(()=>{(window as any).fixture.consoleError=false;});
-  await account.getByRole('button',{name:'打开后台',exact:true}).click();
-  await expect.poll(()=>page.evaluate(()=>(window as any).fixture.consoleOpens)).toBe(1);
-  await expect(account.getByRole('alert')).toHaveCount(0);await expect(account).toBeVisible();
+test('Agent Bridge title and About hide the repository and keep updates available', async ({ page }) => {
+  await page.goto('http://127.0.0.1:1429/tests/agent-integrations-ui.html?app=true&signedIn&language=en');
+  const titlebar = page.locator('.titlebar');
+  await expect(titlebar.locator('.titlebar-identity')).toHaveText(/^Agent Bridge \(V/);
+  await expect(titlebar.getByRole('button', { name: 'Open GitHub repository' })).toHaveCount(0);
+  await page.locator('.sidebar-menu').getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  await page.locator('.settings-menu').getByRole('menuitem', { name: 'About', exact: true }).click();
+  const about = page.locator('.settings-about');
+  await expect(about.getByRole('heading', { name: 'Agent Bridge', exact: true })).toBeVisible();
+  await expect(about.getByRole('button', { name: 'Open GitHub repository' })).toHaveCount(0);
+  await expect(about.getByRole('button', { name: 'Check for updates' })).toBeVisible();
 });
 
 test("removed Traditional Chinese preference migrates to Simplified Chinese", async ({ page }) => {
