@@ -16,6 +16,8 @@ use crate::{
 
 use super::{DeviceConnectionPhase, RuntimeError, RuntimeEventKind, RuntimeInner, duration_millis};
 
+const USAGE_WRITE_TIMEOUT: Duration = Duration::from_secs(2);
+
 pub(super) struct DeviceSession {
     device_ref: DeviceRef,
     connection: RwLock<Option<Arc<AuthenticatedDeviceConnection>>>,
@@ -34,28 +36,15 @@ impl DeviceSession {
             .as_ref()
             .filter(|c| c.connection().selected_path().is_some())
             .map(|c| c.authenticated_at_unix_ms());
-        if let Err(error) = self
-            .runtime
-            .store
-            .sample_connection_traffic(
-                &self.usage_session,
-                self.device_ref.device_id,
-                id,
-                scope,
-                connection.as_ref().map(|c| c.connection().direct_traffic()),
-            )
-            .await
-        {
-            tracing::warn!(%error,"connection usage sample unavailable");
-        }
+        let traffic = connection.as_ref().map(|c| c.connection().direct_traffic());
+        self.record_usage(id, scope, traffic).await;
     }
     pub(super) async fn cached_connection(&self) -> Option<Arc<AuthenticatedDeviceConnection>> {
         self.connection.read().await.clone()
     }
     pub(super) async fn close_for_account_change(&self) {
         if let Some(connection) = self.connection.write().await.take() {
-            self.finish_usage(&connection).await;
-            connection.as_ref().clone().close();
+            self.close_connection(Some(connection)).await;
             self.publish(RuntimeEventKind::DeviceConnection {
                 device_ref: self.device_ref,
                 phase: DeviceConnectionPhase::Disconnected,
@@ -107,8 +96,7 @@ impl DeviceSession {
         if self.connection_mode() == mode { return; }
         self.connection_mode.store(u8::from(mode == crate::ConnectionMode::Relay), Ordering::Release);
         if let Some(previous) = connection.take() {
-            self.finish_usage(&previous).await;
-            previous.as_ref().clone().close();
+            self.close_connection(Some(previous)).await;
         }
     }
 
@@ -126,20 +114,8 @@ impl DeviceSession {
 
     pub(super) async fn disconnect(&self) {
         self.manually_disconnected.store(true, Ordering::Release);
-        if let Some(connection) = self.connection.write().await.take() {
-            self.finish_usage(&connection).await;
-            connection.as_ref().clone().close();
-        }
-        let _ = self
-            .runtime
-            .store
-            .sample_connection(
-                &self.usage_session,
-                self.device_ref.device_id,
-                None,
-                None,
-            )
-            .await;
+        let mut connection = self.connection.write().await;
+        self.close_connection(connection.take()).await;
         self.publish(RuntimeEventKind::DeviceConnection {
             device_ref: self.device_ref,
             phase: DeviceConnectionPhase::Disconnected,
@@ -148,20 +124,33 @@ impl DeviceSession {
         });
     }
 
-    async fn finish_usage(&self, connection: &AuthenticatedDeviceConnection) {
-        if let Err(error) = self
-            .runtime
-            .store
-            .sample_connection_traffic(
-                &self.runtime.session_id,
-                self.device_ref.device_id,
-                None,
-                None,
-                Some(connection.connection().direct_traffic()),
-            )
-            .await
-        {
-            tracing::warn!(%error, "final connection usage sample unavailable");
+    async fn close_connection(&self, connection: Option<Arc<AuthenticatedDeviceConnection>>) {
+        let traffic = connection.map(|connection| {
+            let traffic = connection.connection().direct_traffic();
+            connection.as_ref().clone().close();
+            traffic
+        });
+        self.record_usage(None, None, traffic).await;
+    }
+
+    async fn record_usage(
+        &self,
+        connection_id: Option<i64>,
+        scope: Option<&str>,
+        traffic: Option<pab_transport::DirectTraffic>,
+    ) {
+        // Keep samples ordered with connection changes, with a bounded wait for SQLite.
+        let sample = self.runtime.store.sample_connection_traffic(
+            &self.usage_session,
+            self.device_ref.device_id,
+            connection_id,
+            scope,
+            traffic,
+        );
+        match tokio::time::timeout(USAGE_WRITE_TIMEOUT, sample).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::warn!(%error, "connection usage sample unavailable"),
+            Err(_) => tracing::warn!("connection usage sample timed out"),
         }
     }
 
@@ -311,11 +300,9 @@ impl DeviceSession {
             .as_ref()
             .is_some_and(|current| Arc::ptr_eq(current, failed))
         {
-            self.finish_usage(failed).await;
             tracing::warn!(device_id = %self.device_ref.device_id, %error,
                 "replacing failed device connection; connection-bound sessions will end");
-            connection.take();
-            failed.as_ref().clone().close();
+            self.close_connection(connection.take()).await;
         }
         drop(connection);
         self.publish(RuntimeEventKind::DeviceConnection {
@@ -340,6 +327,33 @@ pub(super) enum BridgeAvailability {
 #[cfg(test)]
 mod mode_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn disconnect_closes_transport_even_when_usage_storage_is_unavailable() {
+        let dir = tempfile::tempdir().unwrap();
+        let (runtime, _credentials) = crate::runtime::test_support::runtime(dir.path()).await;
+        let (_a, _b, client, _peer) = crate::connection::test_connection_pair().await;
+        let transport = client.connection().clone();
+        let device = runtime.inner.device(client.device_ref()).await;
+        device.set_test_connection(client).await;
+        let occupied = runtime.inner.store.pool.acquire().await.unwrap();
+
+        tokio::join!(
+            async {
+                tokio::time::timeout(USAGE_WRITE_TIMEOUT + Duration::from_secs(2), device.disconnect())
+                    .await.expect("disconnect must have a bounded budget even with an occupied pool");
+            },
+            async {
+                tokio::time::timeout(USAGE_WRITE_TIMEOUT, transport.closed())
+                    .await.expect("transport must close before waiting for usage storage");
+            },
+        );
+
+        drop(occupied);
+        assert!(device.cached_connection().await.is_none());
+        assert!(matches!(device.ensure_enabled(), Err(RuntimeError::DeviceDisconnected)));
+        Arc::try_unwrap(runtime).ok().unwrap().shutdown().await.unwrap();
+    }
 
     #[tokio::test]
     async fn file_relay_profiles_never_replace_the_shared_desktop_connection() {

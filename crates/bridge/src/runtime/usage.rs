@@ -115,6 +115,7 @@ impl RuntimeStore {
         tx.commit().await?;
         Ok(())
     }
+    #[cfg(test)]
     pub(super) async fn sample_connection(
         &self,
         session: &str,

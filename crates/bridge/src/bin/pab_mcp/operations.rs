@@ -99,6 +99,8 @@ impl OperationManager {
         if let Some(result) = previous {
             connections.remove(&code);
             result?;
+        } else if connections.get(&code).is_some_and(|(_, job, _)| job.is_finished()) {
+            connections.remove(&code);
         }
         if let Some((_, _, pending_mode)) = connections.get(&code)
             && requested_mode.is_some() && requested_mode != *pending_mode {
@@ -940,20 +942,27 @@ impl OperationManager {
         {
             return Err("device has unresolved operations; cancel or finish them and confirm their outcomes before disconnecting".to_owned());
         }
-        let pending = self.connections.lock().await.remove(&code);
-        let had_pending = pending.is_some();
-        let connected_device = pending.as_ref().and_then(|(receiver, _, _)| {
-            receiver
-                .borrow()
-                .as_ref()
-                .and_then(|result| result.as_ref().ok())
-                .and_then(|value| value.get("device_ref"))
-                .and_then(|value| serde_json::from_value::<DeviceRef>(value.clone()).ok())
-        });
-        if let Some((_, job, _)) = pending {
-            job.abort();
-            let _ = job.await;
-        }
+        let (had_pending, connected_device) = {
+            let mut connections = self.connections.lock().await;
+            if let Some((receiver, job, _)) = connections.get_mut(&code) {
+                let connected_device = receiver
+                    .borrow()
+                    .as_ref()
+                    .and_then(|result| result.as_ref().ok())
+                    .and_then(|value| value.get("device_ref"))
+                    .and_then(|value| serde_json::from_value::<DeviceRef>(value.clone()).ok());
+                job.abort();
+                // Keep the entry if cancellation is still pending. A new connect
+                // must not replace an attempt that may still own the device.
+                let _ = tokio::time::timeout(Duration::from_secs(2), job)
+                    .await
+                    .map_err(|_| "Disconnect could not be confirmed because the connection attempt did not stop in time. Retry disconnect.")?;
+                connections.remove(&code);
+                (true, connected_device)
+            } else {
+                (false, None)
+            }
+        };
         let device = match self.queue.remembered_device(code).await {
             Ok(device) => Some(device),
             Err(_) if had_pending => None,
@@ -1075,4 +1084,51 @@ fn parse_cursor(value: &str) -> Result<(i64, String), String> {
     let time = time.parse().map_err(|_| "invalid before timestamp")?;
     let id: RequestId = id.parse().map_err(|_| "invalid before operation ID")?;
     Ok((time, id.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn disconnect_returns_when_an_aborted_connection_attempt_is_still_running() {
+        let directory = tempfile::tempdir().unwrap();
+        let queue = TransferQueue::open(
+            &directory.path().join("bridge.sqlite3"),
+            RequestId::new().to_string(),
+            "guest".to_owned(),
+        ).await.unwrap();
+        let (reporter, reporting) = McpReporter::start_at("ws://127.0.0.1:0/ws/mcp".to_owned());
+        let (started, running) = tokio::sync::oneshot::channel();
+        let (release, blocked) = std::sync::mpsc::channel::<()>();
+        let job = tokio::task::spawn_blocking(move || {
+            let _ = started.send(());
+            let _ = blocked.recv();
+        });
+        running.await.unwrap();
+        let (_result, receiver) = watch::channel(None);
+        let code = "123456789".parse().unwrap();
+        let manager = OperationManager {
+            queue,
+            runtime_slot: Default::default(),
+            monitor: Default::default(),
+            reporter,
+            jobs: Default::default(),
+            rechecks: Default::default(),
+            connections: Mutex::new(HashMap::from([(code, (receiver, job, None))])),
+            closed: AtomicBool::new(false),
+            filesystem_rotation: AtomicU64::new(0),
+            heartbeat: Default::default(),
+            documents: Default::default(),
+        };
+        let args = json!({"device_code":"123456789"});
+
+        let result = tokio::time::timeout(Duration::from_secs(4), manager.disconnect(&args)).await;
+        assert!(result.unwrap().unwrap_err().contains("could not be confirmed"));
+        assert!(manager.connections.lock().await.contains_key(&code));
+        drop(release);
+        assert_eq!(manager.disconnect(&args).await.unwrap()["disconnected"], true);
+        assert!(!manager.connections.lock().await.contains_key(&code));
+        reporting.shutdown().await;
+    }
 }

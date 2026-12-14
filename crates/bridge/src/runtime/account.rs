@@ -1,6 +1,7 @@
-use super::{RuntimeError, RuntimeInner};
+use super::{RuntimeError, RuntimeInner, RuntimeStore};
 use crate::{BridgeConfig, desktop_presence::AccountSyncReport};
 use pab_agent_core::account::{AccountClient, AccountError};
+use pab_protocol::UserAttribution;
 use std::{sync::Arc, time::Duration};
 use tokio::sync::watch;
 
@@ -14,6 +15,7 @@ pub(super) async fn run(
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut next_association = tokio::time::Instant::now();
     let mut association: Option<tokio::task::JoinHandle<()>> = None;
+    let mut persisted_user = None;
     loop {
         tokio::select! {
             _ = shutdown.changed() => break,
@@ -34,7 +36,7 @@ pub(super) async fn run(
         }
         let result = tokio::select! {
             _ = shutdown.changed() => break,
-            result = synchronize(&config, &inner) => result,
+            result = synchronize(&config, &inner, &mut persisted_user) => result,
         };
         if let Err(error) = result {
             if let Some(account) = inner
@@ -53,7 +55,11 @@ pub(super) async fn run(
     }
 }
 
-async fn synchronize(config: &BridgeConfig, inner: &Arc<RuntimeInner>) -> Result<(), AccountError> {
+async fn synchronize(
+    config: &BridgeConfig,
+    inner: &Arc<RuntimeInner>,
+    persisted_user: &mut Option<Option<UserAttribution>>,
+) -> Result<(), AccountError> {
     let store = &inner.account_store;
     let state = store.read()?;
     // Close locally as soon as logout is observed, even if the server is unreachable.
@@ -126,8 +132,7 @@ async fn synchronize(config: &BridgeConfig, inner: &Arc<RuntimeInner>) -> Result
     if context.user.is_none() {
         close_device_connections(inner).await;
     }
-    sqlx::query("INSERT INTO runtime_session_users(session_id,user_json) VALUES(?,?) ON CONFLICT(session_id) DO UPDATE SET user_json=excluded.user_json")
-        .bind(&inner.session_id).bind(serde_json::to_string(&context.user).map_err(|_|AccountError::InvalidResponse)?).execute(&inner.store.pool).await.map_err(|_|AccountError::Storage)?;
+    persist_session_user(&inner.store, &inner.session_id, &context.user, persisted_user).await?;
     {
         let mut presence = inner.presence.lock().unwrap_or_else(|e| e.into_inner());
         presence.account = Some(AccountSyncReport {
@@ -182,10 +187,59 @@ async fn synchronize(config: &BridgeConfig, inner: &Arc<RuntimeInner>) -> Result
     Ok(())
 }
 
+async fn persist_session_user(
+    store: &RuntimeStore,
+    session_id: &str,
+    user: &Option<UserAttribution>,
+    persisted_user: &mut Option<Option<UserAttribution>>,
+) -> Result<(), AccountError> {
+    if persisted_user.as_ref() == Some(user) {
+        return Ok(());
+    }
+    let encoded = serde_json::to_string(user).map_err(|_| AccountError::InvalidResponse)?;
+    sqlx::query("INSERT INTO runtime_session_users(session_id,user_json) VALUES(?,?) ON CONFLICT(session_id) DO UPDATE SET user_json=excluded.user_json")
+        .bind(session_id)
+        .bind(encoded)
+        .execute(&store.pool)
+        .await
+        .map_err(|_| AccountError::Storage)?;
+    *persisted_user = Some(user.clone());
+    Ok(())
+}
+
 async fn close_device_connections(inner: &RuntimeInner) {
     let devices = inner.all_devices().await;
     for device in devices {
         device.close_for_account_change().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn repeated_user_attribution_bypasses_the_pool_but_changes_are_persisted() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open(&directory.path().join("bridge.sqlite3")).await.unwrap();
+        let user = Some(UserAttribution {
+            user_id: pab_protocol::UserId::new(),
+            username: "fixture".into(),
+        });
+        let mut persisted_user = None;
+        persist_session_user(&store, "fixture", &user, &mut persisted_user).await.unwrap();
+
+        let occupied = store.pool.acquire().await.unwrap();
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            persist_session_user(&store, "fixture", &user, &mut persisted_user),
+        ).await.expect("unchanged attribution must not request the occupied connection").unwrap();
+        drop(occupied);
+
+        persist_session_user(&store, "fixture", &None, &mut persisted_user).await.unwrap();
+        let value: String = sqlx::query_scalar("SELECT user_json FROM runtime_session_users WHERE session_id='fixture'")
+            .fetch_one(&store.pool).await.unwrap();
+        assert_eq!(value, "null");
     }
 }
 
