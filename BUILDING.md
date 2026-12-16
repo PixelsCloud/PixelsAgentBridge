@@ -24,6 +24,8 @@ macOS PKG 打包需要 Python 3.12+。Mac 的便捷入口会选取可用的 Pyth
 
 ## 常用命令（仓库根目录）
 
+本机运行前按[本机编译规则](#本机编译规则)核对输出路径和作业数。现有 Linux Docker 构建入口仍使用独立缓存，需先迁移到 `target/` 下再在本机运行。
+
 ```powershell
 # Windows Desktop、Executor、MCP；同时生成 ZIP 和带版本号的 EXE 安装包
 python scripts/build.py desktop --package
@@ -79,18 +81,21 @@ macOS 的 `--macos-arch` 支持 `native`（默认）、`aarch64`/`arm64`、`x86_
 
 `cargo build`、直接调用 Tauri/Docker、`npm run build:assets` 是底层组件命令，只使用当前固定的内部版本，不负责分配产品版本。开发热更新、`cargo check/test/clippy/fmt`、前端类型检查和测试不递增。正式产物必须使用上面的统一入口。
 
+## 本机编译规则
+
+本机只在主仓库 `D:/GoCloud/PixelsAgentBridge` 编译。编译产物和中间文件统一写入仓库根目录的 `target/`。开发构建、发布构建和需要编译的测试都复用这一目录。平台、架构和 profile 可使用 `target/` 内的子目录。不要为测试、验证或其他会话创建新的编译目录、Git worktree 或源码副本。`CARGO_TARGET_DIR` 和 `--target-dir` 只能指向仓库根目录的 `target/`。发现脚本会使用其他编译目录时，先统一路径再运行。
+
+Cargo 编译固定使用 `-j10`，通过环境变量传递时使用 `CARGO_BUILD_JOBS=10`。其他构建工具使用等价的 10 个作业。每台机器同时只运行一个编译任务，已有编译时等待结束。嵌套编译共享这 10 个作业，无法共享时在父作业内串行执行。
+
 ## 增量构建
 
-沿用原命令即可，不执行 `cargo clean`，也不再维护组件版本指纹。
-
-本机开发、编译和发版只在主仓库 `D:/GoCloud/PixelsAgentBridge` 中进行，不新建 Git worktree，也不复制源码到 `.build` 或其他目录。其他会话正在修改构建输入或占用编译预算时等待。Windows Desktop 与后台默认共用主仓库 `target`，Linux GUI 将主仓库直接挂载到构建容器；版本目录仅存放产物。Desktop Release 关闭 LTO、开启增量编译并使用优化等级 2，详见 [Windows 构建缓存说明](packaging/desktop/WINDOWS_RELEASE_BUILD.md)。
+复用 `target/` 中已有的编译缓存，不执行日常 `cargo clean`。Desktop Release 关闭 LTO、开启增量编译并使用优化等级 2，详见 [Windows 构建缓存说明](packaging/desktop/WINDOWS_RELEASE_BUILD.md)。
 
 - 只递增安装包版本：内部清单和锁文件完全不变，Cargo 复用全部可用缓存。
 - 只改 UI：重编前端和必要的 Desktop 资源；Executor、MCP 复用缓存。
 - 修改 Rust 源码、共享依赖、编译器或选项：Cargo 正常重编受影响部分，内部版本仍固定。
-- Windows/macOS 使用相同规则，Linux 无界面版继续通过现有 Docker 入口构建。
 
-Linux 无界面版以 Debian 11（glibc 2.31）及其固定软件源快照构建，兼容 Ubuntu 20.04 及以上。构建缓存使用 `.build/linux-target-bullseye`，与此前 Debian 12 的缓存分开，避免复用引用新版 glibc 的本地库。Linux 后台和 Desktop 构建默认最多 10 个 Cargo 作业，也可通过 `CARGO_BUILD_JOBS` 调低以共享机器预算。容器内取消 `CMAKE_BUILD_PARALLEL_LEVEL` 覆盖，由 cmake crate 把 Cargo jobserver 交给 GNU Make，原生依赖与 Rust 共享同一个作业池；不另外增加 CMake 作业，也不强制把 OCR 原生构建串行化。每台机器所有会话合计仍不得超过 10 个构建作业。Windows/macOS/Android 的嵌套构建限制保持不变。
+Linux 无界面版以 Debian 11（glibc 2.31）及其固定软件源快照构建，兼容 Ubuntu 20.04 及以上。迁移现有 Docker 构建路径时，在 `target/` 下保留不同 sysroot 的独立子目录，避免复用引用不同版本 glibc 的本地库。原生 Make 依赖沿用 Cargo jobserver，与 Rust 共享作业池。
 
 安装包发布版本与程序内部版本独立。构建记录同时记录发布版本、组件版本和产物 SHA-256；打包仍逐项核验哈希。内部关于页、MCP 握手、设备与 Relay 上报继续显示各组件自己的版本，不伪装成安装包版本。
 
@@ -109,9 +114,9 @@ Tauri 的临时 App 随后使用固定证书重签；App、Executor、MCP 的 de
 产物哈希及归档。PKG 构建再次核验三者的签名身份，拒绝临时签名或另一张证书的产物。
 安装器 PKG 本身保持未签名，App 的固定自签名身份与 PKG 签名是两件事。
 
-`PAB_TEST_LOCAL_SIGNING=1 python3.13 scripts/test_macos_signing.py` 在 Mac 上使用临时
-程序验证两次不同编译仍匹配同一要求、错误证书和文件篡改被拒绝，不更改隐私权限。
-这只能验证代码身份；真实权限保持必须在用户授权后，覆盖升级并实际截图/输入验收。
+可选的 macOS 签名测试验证两次不同编译仍匹配同一要求，以及错误证书和文件篡改会被拒绝。
+现有 `scripts/test_macos_signing.py` 会在系统临时目录编译测试程序。在本机启用前，先把测试程序的编译输出迁入 `target/`。
+真实权限保持必须在用户授权后，覆盖升级并实际截图和输入验收。
 
 `.build/builds/` 记录成功构建的版本与产物 SHA-256。现有 `packaging/*/build*.py` 仍可单独重打包已构建产物，保持该产物的版本；无构建记录、组件被替换或混入另一批前端时拒绝打包，不给旧二进制贴新版本。
 
@@ -122,10 +127,10 @@ Mac 使用每个架构独立的 `macos-aarch64-<profile>.json` / `macos-x86_64-<
 ## 验证
 
 ```powershell
-python -m unittest discover -s scripts -p 'test_build*.py' -v
+python -m unittest discover -s scripts -p 'test_build_version.py' -v
 ```
 
-覆盖首次编译、连续递增、两级进位、非法版本、所有内部清单/锁文件逐字节不变、失败重试、跨进程互斥、多目标只分配一次，以及打包版本和产物哈希匹配。测试在临时目录运行，不消耗正式版本号。
+版本测试用临时数据验证首次版本分配、递增、进位、跨进程互斥和产物哈希，不消耗正式版本号。`test_build_inputs.py` 当前会在系统临时目录编译测试项目，需先让编译输出复用 `target/` 再在本机运行。
 
 
 ## Linux 图形桌面独立构建
@@ -136,14 +141,15 @@ Ubuntu 22.04 x86_64 GUI 使用独立入口，不改变已发布的 glibc 2.31 �
 python scripts/build_linux_desktop.py --version 1.0.0 --package --headless-package PATH_TO_VERIFIED_TAR --headless-sha256 VERIFIED_SHA256
 ```
 
-该入口生成原生 Tauri GUI 和 deb，复用经过哈希验证的稳定后台、MCP、文档 Worker 与离线资源；不递增 `build-version.json`。GUI 构建记录绑定版本、架构和 ELF 哈希，缺失记录、篡改或错误版本拒绝打包。Cargo 与原生 Make 依赖共享作业池，默认最多 10 个作业及对应的 Docker CPU 限制；可通过 `CARGO_BUILD_JOBS` 调低以共享整机预算。具体方法见 [桌面包说明](packaging/desktop/linux-desktop/README.md)。使用 `python scripts/release.py linux-desktop --headless-package PATH --headless-sha256 SHA256 --notes-zh "说明" --notes-en "Notes"` 可自动预留版本、构建、核验、签名、上传和发布；私有凭据沿用已有发布环境变量。
+该入口生成原生 Tauri GUI 和 deb，复用经过哈希验证的稳定后台、MCP、文档 Worker 与离线资源；不递增 `build-version.json`。GUI 构建记录绑定版本、架构和 ELF 哈希，缺失记录、篡改或错误版本拒绝打包。Cargo 与原生 Make 依赖共享作业池。本机使用前须确认容器输出路径和作业参数符合[本机编译规则](#本机编译规则)。具体方法见 [桌面包说明](packaging/desktop/linux-desktop/README.md)。使用 `python scripts/release.py linux-desktop --headless-package PATH --headless-sha256 SHA256 --notes-zh "说明" --notes-en "Notes"` 可自动预留版本、构建、核验、签名、上传和发布；私有凭据沿用已有发布环境变量。
 
 ## Development
 
 Use the pinned Rust toolchain and checked-in Cargo/npm lockfiles. Build prerequisites,
 platform packaging and version allocation are described in [BUILDING.md](BUILDING.md).
-Keep the combined Cargo, CMake, Gradle and nested build concurrency at or below
-10 jobs per machine. Ordinary checks do not allocate release versions.
+For local compilation, use the repository's `target/` directory and the fixed
+10-job setting in the [local build rules](#本机编译规则). Ordinary checks do not
+allocate release versions.
 
 ### Repository layout
 
@@ -167,8 +173,8 @@ Run from the repository root, selecting the packages affected by a change:
 ```powershell
 cargo fmt --all -- --check
 python scripts/verify_iroh_vendor.py
-cargo test -p <package> -j 8
-cargo clippy -p <package> --all-targets -j 8 -- -D warnings
+cargo test -p <package> -j10
+cargo clippy -p <package> --all-targets -j10 -- -D warnings
 ```
 
 Frontend commands live in each app's `package.json`. Install dependencies with
@@ -186,7 +192,7 @@ check is not a substitute for those checks.
 Keep task plans, progress histories, one-off experiments, screenshots, run reports,
 machine instructions (`AGENTS.md`) and private credentials on the development
 machine. The ignore rules retain these files locally while excluding them from
-future commits. Use `.build/` for generated reports and build artifacts;
+future commits. Use `.build/` for generated reports and packaging artifacts;
 `acceptance/` for local run evidence, apart from the tracked fixtures and contract;
 `design/` for mockups, apart from reusable `design/brand/` assets.
 

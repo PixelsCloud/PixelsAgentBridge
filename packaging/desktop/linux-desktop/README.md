@@ -7,7 +7,11 @@ Wayland desktop remains subject to the existing screenshot/input limitations.
 
 ## Build
 
-Run from the repository root on a host with Docker and npm:
+The current Docker builder uses a separate target volume. Before running it
+on the local development machine, move that volume's build output under the
+repository's `target/` and use the fixed 10-job setting in the
+[local build rules](../../../BUILDING.md#本机编译规则). The entry point requires
+Docker and npm and runs from the repository root.
 
 ```sh
 python scripts/build_linux_desktop.py --version 1.0.0 --package \
@@ -16,10 +20,8 @@ python scripts/build_linux_desktop.py --version 1.0.0 --package \
 ```
 
 The GUI builds on an Ubuntu 22.04 sysroot, mounting the main source checkout.
-Cargo and native Make dependencies share a jobserver, with at most 10 jobs and
-a matching Docker CPU limit. `CARGO_BUILD_JOBS` can lower that budget when other
-builds share the machine. It uses its own target volume, so it does not change the
-headless build cache or Windows installation. Frontend and native GUI use the
+Cargo and native Make dependencies share a jobserver, with a matching Docker
+CPU limit. Frontend and native GUI use the
 same explicit desktop installer version; `build-version.json` is not modified.
 The verified headless archive supplies unchanged Executor, MCP, document Worker
 and offline PDF/OCR assets. The packager rejects checksum, architecture and
