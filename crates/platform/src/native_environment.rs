@@ -58,6 +58,8 @@ fn target_os() -> Result<OsFamily, PlatformDetectionError> {
         Ok(OsFamily::Linux)
     } else if cfg!(target_os = "macos") {
         Ok(OsFamily::Macos)
+    } else if cfg!(target_os = "android") {
+        Ok(OsFamily::Android)
     } else {
         Err(PlatformDetectionError::UnsupportedOs(env::consts::OS))
     }

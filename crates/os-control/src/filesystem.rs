@@ -194,15 +194,12 @@ pub fn rename_between_no_replace(
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in name"))?;
     // No process cwd or ambient parent resolution participates in publication.
     #[cfg(any(target_os = "linux", target_os = "android"))]
-    let moved = unsafe {
-        libc::renameat2(
-            source_directory.as_raw_fd(),
-            source.as_ptr(),
-            destination_directory.as_raw_fd(),
-            destination.as_ptr(),
-            libc::RENAME_NOREPLACE,
-        )
-    };
+    let moved = renameat_noreplace(
+        source_directory.as_raw_fd(),
+        &source,
+        destination_directory.as_raw_fd(),
+        &destination,
+    );
     #[cfg(target_os = "macos")]
     let moved = unsafe {
         libc::renameatx_np(
@@ -218,6 +215,40 @@ pub fn rename_between_no_replace(
     } else {
         Err(io::Error::last_os_error())
     }
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn renameat_noreplace(
+    source_fd: libc::c_int,
+    source: &std::ffi::CStr,
+    destination_fd: libc::c_int,
+    destination: &std::ffi::CStr,
+) -> libc::c_int {
+    #[cfg(target_os = "linux")]
+    // SAFETY: Both C strings are valid for the duration of the call.
+    let moved = unsafe {
+        libc::renameat2(
+            source_fd,
+            source.as_ptr(),
+            destination_fd,
+            destination.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    #[cfg(target_os = "android")]
+    // SAFETY: Both C strings live through the syscall. Bionic exposes the
+    // wrapper only from API 30; the kernel operation is the same on API 28.
+    let moved = unsafe {
+        libc::syscall(
+            libc::SYS_renameat2,
+            source_fd,
+            source.as_ptr(),
+            destination_fd,
+            destination.as_ptr(),
+            libc::RENAME_NOREPLACE as libc::c_uint,
+        ) as libc::c_int
+    };
+    moved
 }
 
 fn single_component(name: &std::ffi::OsStr) -> io::Result<()> {
@@ -291,15 +322,7 @@ pub fn rename_no_replace(source: &Path, destination: &Path) -> io::Result<()> {
         // CString owns both paths through this call; these flags never replace
         // the destination. Unsupported kernels/filesystems return their error.
         #[cfg(any(target_os = "linux", target_os = "android"))]
-        let moved = unsafe {
-            libc::renameat2(
-                libc::AT_FDCWD,
-                source.as_ptr(),
-                libc::AT_FDCWD,
-                destination.as_ptr(),
-                libc::RENAME_NOREPLACE,
-            )
-        };
+        let moved = renameat_noreplace(libc::AT_FDCWD, &source, libc::AT_FDCWD, &destination);
         #[cfg(target_os = "macos")]
         let moved =
             unsafe { libc::renamex_np(source.as_ptr(), destination.as_ptr(), libc::RENAME_EXCL) };

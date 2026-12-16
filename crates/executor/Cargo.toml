@@ -25,7 +25,7 @@ pab-device-session = { path = "../device-session" }
 pab-file-codec = { path = "../file-codec" }
 pab-file-manager = { path = "../file-manager" }
 pab-service-config = { path = "../service-config" }
-pab-document = { path = "../document" }
+pab-document = { path = "../document", default-features = false }
 pab-logging = { path = "../logging" }
 pab-platform = { path = "../platform" }
 pab-os-control = { path = "../os-control" }
@@ -60,6 +60,9 @@ tempfile = "3"
 [[example]]
 name = "remote_desktop_host"
 path = "../../smoke/remote_desktop_host.rs"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+pab-document = { path = "../document", default-features = false, features = ["native-runtime"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-service = "0.8"

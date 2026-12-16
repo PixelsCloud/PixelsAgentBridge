@@ -166,6 +166,7 @@ fn persistent_data_dir_for_os(
             },
             DataScope::Machine => Ok(PathBuf::from("/var/lib/pixels-agent-bridge")),
         },
+        "android" if scope == DataScope::Machine => Ok(PathBuf::from("/data/pixels-agent-bridge")),
         _ => Err(DataPathError::UnsupportedPlatform),
     }
 }
